@@ -1,15 +1,6 @@
 import os
-import random
 import logging
 import yaml
-import numpy as np
-
-
-def set_seed(seed: int = 42) -> None:
-    """Fix random seeds across python, numpy, and random for reproducibility."""
-    random.seed(seed)
-    np.random.seed(seed)
-    os.environ["PYTHONHASHSEED"] = str(seed)
 
 
 def load_config(config_path: str = "configs/config.yaml") -> dict:
@@ -22,7 +13,7 @@ def load_config(config_path: str = "configs/config.yaml") -> dict:
         return yaml.safe_load(f)
 
 
-def setup_logger(name: str = "bias_detector", log_file: str = None) -> logging.Logger:
+def setup_logger(name: str = "bias_detector") -> logging.Logger:
     """Create a configured logger with standard stream formatting."""
     logger = logging.getLogger(name)
     logger.setLevel(logging.INFO)
@@ -34,13 +25,6 @@ def setup_logger(name: str = "bias_detector", log_file: str = None) -> logging.L
         )
         ch.setFormatter(formatter)
         logger.addHandler(ch)
-
-        if log_file:
-            os.makedirs(os.path.dirname(log_file), exist_ok=True)
-            fh = logging.FileHandler(log_file, encoding="utf-8")
-            fh.setLevel(logging.INFO)
-            fh.setFormatter(formatter)
-            logger.addHandler(fh)
     return logger
 
 

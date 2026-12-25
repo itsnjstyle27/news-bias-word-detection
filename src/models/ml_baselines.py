@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional, Union
+from typing import Dict, List, Union
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
@@ -7,22 +7,7 @@ from sklearn.naive_bayes import ComplementNB
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.preprocessing import StandardScaler, MinMaxScaler
 
-
-NON_FEATURE_COLS = {
-    "Unnamed: 0.1", "Unnamed: 0", "sentence", "outlet", "topic", "type", "num_sent",
-    "biased_words4", "text", "text_low", "pos", "lemma", "lemma_low", "tag", "dep",
-    "label3", "label4", "label5", "ne_label"
-}
-
-
-def extract_numeric_features(df: pd.DataFrame) -> Tuple[np.ndarray, List[str]]:
-    """Extract numeric features matrix from DataFrame, dropping text and meta columns."""
-    cols = [c for c in df.columns if c not in NON_FEATURE_COLS and pd.api.types.is_numeric_dtype(df[c])]
-    X = df[cols].fillna(0).values
-    return X, cols
-
-
-from typing import Tuple
+from src.models.features import extract_features
 
 
 class MLBaseModel(BaseEstimator, ClassifierMixin):
@@ -36,12 +21,9 @@ class MLBaseModel(BaseEstimator, ClassifierMixin):
     def _prepare_X(self, X: Union[pd.DataFrame, np.ndarray], fit: bool = False) -> np.ndarray:
         if isinstance(X, pd.DataFrame):
             if fit:
-                X_mat, self.feature_names_ = extract_numeric_features(X)
+                X_mat, self.feature_names_ = extract_features(X)
             else:
-                cols = self.feature_names_ if self.feature_names_ else [
-                    c for c in X.columns if c not in NON_FEATURE_COLS and pd.api.types.is_numeric_dtype(X[c])
-                ]
-                X_mat = X[cols].fillna(0).values
+                X_mat, _ = extract_features(X, self.feature_names_ or None)
         else:
             X_mat = np.nan_to_num(X, nan=0.0)
 

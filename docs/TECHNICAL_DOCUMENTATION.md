@@ -95,9 +95,9 @@ Each token is transformed into a **287-dimensional numerical feature vector**:
 ## 4. Execution Commands
 
 ```bash
-cd d:\news-bias-word-detection
+cd news-bias-word-detection
 
-# Run Unit Tests (8 passed)
+# Run Unit Tests
 python -m pytest tests/ -v
 
 # Run Phase 1 EDA & Dataset Statistics

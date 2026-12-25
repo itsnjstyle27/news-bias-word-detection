@@ -1,5 +1,4 @@
 import pytest
-import os
 import pandas as pd
 from src.data.dataset_loader import MBICDataLoader
 
@@ -38,3 +37,13 @@ def test_train_test_split_consistency(data_loader):
     total = splits["total_samples"]
     test_len = len(splits["X_test"])
     assert abs(test_len / total - 0.10) < 0.02, "Test split ratio should be ~10%"
+
+
+def test_load_annotators(data_loader):
+    df = data_loader.load_annotators()
+    assert len(df) == 1345
+    assert df["age"].between(0, 100).all()
+    assert df["political_ideology"].between(-10, 10).all()
+    # The outlet list has unquoted commas in the file and must stay in one column
+    assert df.loc[1, "followed_news_outlets"] == "['CNN', 'MSNBC']"
+    assert df.loc[1, "news_check_frequency"] == "Never"

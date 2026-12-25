@@ -37,14 +37,13 @@ def evaluate_predictions(
 
     # ROC AUC: use predicted probabilities if available, else binary predictions
     score_for_auc = y_prob if y_prob is not None else y_pred_arr
-    try:
+    if len(np.unique(y_true_arr)) == 2:
         roc_auc = float(metrics.roc_auc_score(y_true_arr, score_for_auc))
-    except Exception:
-        roc_auc = 0.5
+    else:
+        roc_auc = 0.5  # undefined when the sample holds a single class
 
-    cm = metrics.confusion_matrix(y_true_arr, y_pred_arr)
-    # cm layout: [[TN, FP], [FN, TP]]
-    tn, fp, fn, tp = cm.ravel() if cm.size == 4 else (0, 0, 0, 0)
+    # Naming both labels keeps the 2x2 layout [[TN, FP], [FN, TP]] when only one class occurs
+    tn, fp, fn, tp = metrics.confusion_matrix(y_true_arr, y_pred_arr, labels=[0, 1]).ravel()
     specificity = float(tn / (tn + fp)) if (tn + fp) > 0 else 0.0
 
     return {
@@ -68,12 +67,9 @@ def evaluate_model(model: Any, X_test: Any, y_test: Any, model_name: str = "Mode
     y_pred = model.predict(X_test)
     y_prob = None
     if hasattr(model, "predict_proba"):
-        try:
-            probs = model.predict_proba(X_test)
-            if probs.ndim == 2 and probs.shape[1] == 2:
-                y_prob = probs[:, 1]
-        except Exception:
-            pass
+        probs = model.predict_proba(X_test)
+        if probs.shape[1] == 2:
+            y_prob = probs[:, 1]
     return evaluate_predictions(y_test, y_pred, y_prob=y_prob, model_name=model_name)
 
 
@@ -86,21 +82,9 @@ def build_benchmark_comparison_table(results: list) -> str:
         m_name = res["model"]
         paper_ref = PAPER_REPORTED_BASELINES.get(m_name, {})
         
-        paper_f1 = f"{paper_ref.get('f1', '-'):.2f}" if "f1" in paper_ref else "-"
-        paper_p = f"{paper_ref.get('precision', '-'):.2f}" if "precision" in paper_ref else "-"
-        paper_r = f"{paper_ref.get('recall', '-'):.2f}" if "recall" in paper_ref else "-"
-        paper_auc = f"{paper_ref.get('roc_auc', '-'):.2f}" if "roc_auc" in paper_ref else "-"
-
-        rows.append([
-            m_name,
-            f"{res['f1']:.2f}",
-            paper_f1,
-            f"{res['precision']:.2f}",
-            paper_p,
-            f"{res['recall']:.2f}",
-            paper_r,
-            f"{res['roc_auc']:.2f}",
-            paper_auc,
-        ])
+        row = [m_name]
+        for key in ("f1", "precision", "recall", "roc_auc"):
+            row += [f"{res[key]:.2f}", f"{paper_ref[key]:.2f}" if key in paper_ref else "-"]
+        rows.append(row)
 
     return format_metrics_table(headers, rows)

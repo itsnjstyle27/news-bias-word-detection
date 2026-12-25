@@ -6,7 +6,7 @@ Includes:
 - The Paper's Champion Fine-Tuned Weighted XGBoost Model (Table 7)
 """
 
-from typing import Dict, Any, List, Tuple, Union
+from typing import Dict, Any, List, Union
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
@@ -27,20 +27,7 @@ from src.models.baselines import (
     SentimentPolarityBaselineClassifier,
     SemiAutomatedBiasLexiconBaselineClassifier,
 )
-
-NON_FEATURE_COLS = {
-    "Unnamed: 0.1", "Unnamed: 0", "sentence", "outlet", "topic", "type", "num_sent",
-    "biased_words4", "text", "text_low", "pos", "lemma", "lemma_low", "tag", "dep",
-    "label3", "label4", "label5", "ne_label"
-}
-
-
-def extract_features(df: pd.DataFrame, feature_cols: List[str] = None) -> Tuple[np.ndarray, List[str]]:
-    """Extract numeric feature matrix from DataFrame."""
-    if feature_cols is None:
-        feature_cols = [c for c in df.columns if c not in NON_FEATURE_COLS and pd.api.types.is_numeric_dtype(df[c])]
-    X = df[feature_cols].fillna(0).values
-    return X, feature_cols
+from src.models.features import extract_features
 
 
 class FastSklearnModelWrapper(BaseEstimator, ClassifierMixin):
