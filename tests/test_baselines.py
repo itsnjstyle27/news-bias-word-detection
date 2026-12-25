@@ -61,3 +61,15 @@ def test_evaluation_metrics():
     assert 0.0 <= results["recall"] <= 1.0
     assert 0.0 <= results["roc_auc"] <= 1.0
     assert results["tp"] + results["fp"] + results["tn"] + results["fn"] == len(y_true)
+
+
+def test_evaluation_metrics_with_a_single_class():
+    results = evaluate_predictions(np.zeros(5), np.zeros(5), y_prob=np.zeros(5))
+    assert (results["tn"], results["fp"], results["fn"], results["tp"]) == (5, 0, 0, 0)
+    assert results["specificity"] == 1.0
+    assert results["roc_auc"] == 0.5
+
+
+def test_lexicon_baseline_needs_its_column():
+    with pytest.raises(ValueError, match="bias_lexicon"):
+        SemiAutomatedBiasLexiconBaselineClassifier().predict(pd.DataFrame({"text_low": ["corrupt"]}))

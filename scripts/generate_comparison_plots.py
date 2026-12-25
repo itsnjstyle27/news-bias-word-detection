@@ -37,11 +37,7 @@ PAPER_BENCHMARKS = {
 
 def load_empirical_results(json_path: str = "outputs/evaluation/all_models_benchmark.json") -> list:
     if not os.path.exists(json_path):
-        alt_path = os.path.join("d:/news-bias-word-detection", json_path)
-        if os.path.exists(alt_path):
-            json_path = alt_path
-        else:
-            raise FileNotFoundError(f"Cannot find {json_path}")
+        raise FileNotFoundError(f"Cannot find {json_path}: run scripts/run_all_models_benchmark.py from the project root first")
     with open(json_path, "r", encoding="utf-8") as f:
         return json.load(f)
 

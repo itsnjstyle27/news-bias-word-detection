@@ -42,10 +42,11 @@ Evaluated on identical held-out test split of **3,114 words** (302 biased words,
 ## Key Empirical Observations
 
 1. **The Accuracy Paradox in Imbalanced Word Data**:
-   - Models like *Random Forest* (91.43%) and *Multilayer Perceptron* (91.36%) achieve high accuracy by playing conservative—they predict very few positive words, resulting in low recall (0.24 - 0.38).
-   - Conversely, the paper's champion *XGBoost (Fine-Tuned & Weighted)* achieves the highest balanced F1 (0.4632) and high recall (0.6987), but sacrifices raw accuracy (84.30%) due to 398 False Positives.
+   - Only 9.7% of the words are biased, so a model that never flags a word already scores 90.30% accuracy.
+   - *Random Forest* (91.43%) and *Multilayer Perceptron* (91.36%) achieve high accuracy by predicting few positive words, resulting in low recall (0.25 - 0.38).
+   - Conversely, the paper's champion *XGBoost (Fine-Tuned & Weighted)* reaches an F1 of 0.4632 and high recall (0.6987), but sacrifices raw accuracy (84.30%) due to 398 False Positives.
 2. **Lexicon Baselines vs. ML Classifiers**:
-   - The *Negative Sentiment Lexicon (B2)* achieves 86.45% accuracy and F1 of 0.4023, confirming that word bias heavily correlates with negative affective words.
-   - The *Semi-Automated Bias Lexicon (B4)* has high precision (62.07%) and 90.75% accuracy, but misses 88.08% of biased words (only 36 detected out of 302) because static lexica cannot adapt to dynamic linguistic context.
+   - The *Negative Sentiment Lexicon (B2)* achieves 86.45% accuracy and F1 of 0.4023: many biased words are also negative words.
+   - The *Semi-Automated Bias Lexicon (B4)* has high precision (62.07%) and 90.75% accuracy, but misses 88.08% of biased words (only 36 detected out of 302), because a fixed word list does not adapt to context.
 3. **The Need for Optimization**:
-   - To build the ultimate model, we must bridge this divide: achieving the high recall and F1 of XGBoost while eliminating false alarms to attain the **highest accuracy (>91.5%+)** of any model.
+   - No model combines the recall of XGBoost with few false alarms. The model in `optimized_model/` cuts the false alarms and gives up recall for it.

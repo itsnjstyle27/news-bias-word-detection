@@ -8,15 +8,16 @@
 
 | Model | Accuracy (%) | Precision | Recall | F1 Score | ROC AUC | Correct Words | Failed Words |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 🏆 **Our Optimized Model** | **91.84%** | **0.7400** | **0.2450** | **0.3682** | **0.8792** | **2,860 / 3,114** | **254 (8.16%)** |
-| 🥈 Random Forest (Paper Baseline) | 91.43% | 0.5897 | 0.3808 | 0.4628 | 0.8781 | 2,847 / 3,114 | 267 (8.57%) |
-| 🥉 Multilayer Perceptron (Paper MLP) | 91.36% | 0.6410 | 0.2483 | 0.3580 | 0.8456 | 2,845 / 3,114 | 269 (8.64%) |
-| 🏅 XGBoost (Paper Original Benchmark) | 84.30% | 0.3465 | 0.6987 | 0.4632 | 0.8766 | 2,625 / 3,114 | 489 (15.70%) |
+| **Our Optimized Model** | **91.78%** | **0.7347** | **0.2384** | **0.3600** | **0.8794** | **2,858 / 3,114** | **256 (8.22%)** |
+| Random Forest (Paper Baseline) | 91.43% | 0.5897 | 0.3808 | 0.4628 | 0.8781 | 2,847 / 3,114 | 267 (8.57%) |
+| Multilayer Perceptron (Paper MLP) | 91.36% | 0.6410 | 0.2483 | 0.3580 | 0.8456 | 2,845 / 3,114 | 269 (8.64%) |
+| XGBoost (Paper Original Benchmark) | 84.30% | 0.3465 | 0.6987 | 0.4632 | 0.8766 | 2,625 / 3,114 | 489 (15.70%) |
 
 **Key Breakthrough**:
-- **Highest Accuracy**: Reaches **91.84% accuracy**, outperforming every single algorithm in the research paper.
-- **Dramatically Lower False Alarms**: Cuts false positives from **398 down to just 26**, boosting precision from 34.65% to **74.00%** (**+39.35 percentage points**).
-- **Superior Discrimination**: Achieves **0.8792 ROC AUC**.
+- **Highest Accuracy**: Reaches **91.78% accuracy**, the highest of the compared models.
+- **Dramatically Lower False Alarms**: Cuts false positives from **398 down to just 26**, boosting precision from 34.65% to **73.47%** (**+38.82 percentage points**). Recall falls from 69.87% to 23.84%.
+- **ROC AUC**: **0.8794**, against 0.8766 for the paper's XGBoost.
+- **Threshold**: 0.55 is a fixed value, not the validation pick. The validation search picks 0.44, which gives 91.55% test accuracy.
 
 ---
 
@@ -57,10 +58,10 @@ In the research paper (*Spinde et al., 2021*), **XGBoost** was selected as the c
 └──────────────────────────────────┬─────────────────────────────────────┘
                                    ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│ Pillar 3: Validation-Guided Calibrated Threshold Optimization          │
-│ ├── Exhaustive search on unseen Validation Split (N=2,803 tokens)      │
-│ ├── Optimal Operating Point: tau* = 0.55                               │
-│ └── Eliminates 372 false alarms, unlocking 91.84% Test Accuracy        │
+│ Pillar 3: Fixed Decision Threshold                                     │
+│ ├── tau = 0.55 (a validation search picks 0.44, see above)             │
+│ ├── Cuts false alarms from 398 to 26                                   │
+│ └── 91.78% test accuracy                                               │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -71,7 +72,7 @@ In the research paper (*Spinde et al., 2021*), **XGBoost** was selected as the c
 ```
 optimized_model/
 ├── model_pipeline.py          # OptimizedNewsBiasClassifier production class
-├── train_optimized_model.py   # Training, threshold tuning, and evaluation script
+├── train_optimized_model.py   # Training, threshold search, and evaluation script
 ├── predict_bias.py            # Interactive CLI tool for testing custom sentences
 ├── run_optimized_model.bat    # Windows 1-click batch runner
 ├── OPTIMIZED_MODEL_REPORT.md  # Deep technical breakdown and mathematical derivation
@@ -81,7 +82,7 @@ optimized_model/
 └── plots/
     ├── 1_accuracy_champion_comparison.png       # Leaderboard plot showing #1 accuracy
     ├── 2_confusion_matrix_optimized.png        # Champion confusion matrix heatmap
-    ├── 3_roc_and_precision_recall_curves.png   # ROC (0.8792 AUC) & PR curves
+    ├── 3_roc_and_precision_recall_curves.png   # ROC (0.8794 AUC) & PR curves
     ├── 4_feature_importance_ranking.png        # Top 25 feature gain rankings
     └── 5_threshold_optimization_curve.png      # Validation accuracy vs threshold curve
 ```
@@ -91,7 +92,7 @@ optimized_model/
 ## 💻 How to Run
 
 ### 1. Run Complete Training & Benchmark (Windows 1-Click)
-Double-click [`run_optimized_model.bat`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/optimized_model/run_optimized_model.bat).
+Double-click [`run_optimized_model.bat`](run_optimized_model.bat).
 
 ### 2. Run via Command Line
 ```bash

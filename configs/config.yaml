@@ -1,5 +1,6 @@
 # News Bias Word Detection Configuration
 # Aligned with experimental setup in Spinde et al. (2021)
+# The code reads the data file paths and dataset.target_label; the other values document the setup.
 
 project:
   name: "news-bias-word-detection"

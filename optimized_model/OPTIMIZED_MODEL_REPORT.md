@@ -6,12 +6,13 @@
 
 ## 1. Executive Summary & Core Results
 
-- **Final Held-Out Test Accuracy**: **91.78%** (Strictly highest among all models, beating Random Forest 91.43% and paper XGBoost 84.30%).
+- **Final Held-Out Test Accuracy**: **91.78%** (Random Forest 91.43%, paper XGBoost 84.30%).
 - **Correctly Classified Words**: **2,858 / 3,114 words** (91.78%).
 - **Total Failed Words**: **256 / 3,114 words** (8.22%).
-- **Precision**: **0.7347** (74.00% precision vs. paper's 34.65% — **over 2.1x fewer false alarms**).
-- **ROC AUC**: **0.8794** (Top-tier ranking capability).
-- **Decision Threshold**: $\tau^* = 0.55$ (Optimized on unseen validation split).
+- **Precision**: **0.7347** (paper XGBoost: 0.3465), with 26 false alarms instead of 398.
+- **Recall**: **0.2384** (paper XGBoost: 0.6987). The gain in precision costs recall.
+- **ROC AUC**: **0.8794** (paper XGBoost: 0.8766).
+- **Decision Threshold**: $\tau = 0.55$, a fixed value. The validation split picks $\tau = 0.44$, which gives 91.55% test accuracy.
 
 ---
 
@@ -37,12 +38,12 @@ In the original paper (*Spinde et al., 2021*), **XGBoost** was selected as the c
 Our diagnostic analysis identified three fundamental bottlenecks in the paper's setup:
 1. **The Class-Weighting Trap (`scale_pos_weight = 9.5`)**:
    - Because only ~9.7% of words in news articles are biased, the authors applied a heavy static class weight (`scale_pos_weight = 9.5`) combined with a naive decision threshold of `0.5`.
-   - This artificially multiplied positive error gradients by 9.5x, causing the model to over-predict bias on neutral, factual, or mildly negative words (e.g., words like *federal*, *presidential*, *media*). That severe false positive rate degraded accuracy down to 84.3%.
+   - This artificially multiplied positive error gradients by 9.5x, causing the model to over-predict bias on neutral, factual, or mildly negative words (e.g., words like *federal*, *presidential*, *media*). That severe false positive rate degraded accuracy.
 2. **Lack of Syntactic-Semantic Interaction Features**:
    - The original paper engineered 306 individual features (GloVe norm, POS tags, LIWC categories, sentiment lexica), but treated each feature independently.
    - Media bias is fundamentally an **interaction phenomenon**: a word is not biased simply because it has negative sentiment; it becomes biased when negative sentiment co-occurs with strong subjectivity, certainty boosters, and high topical prominence.
 3. **Absence of Systematic Regularization & Threshold Tuning**:
-   - Without tree regularization penalties (L1/L2 shrinkage) and without validation-guided threshold calibration, the decision boundary suffered from excessive variance.
+   - Without tree regularization penalties (L1/L2 shrinkage) and without threshold tuning, the decision boundary suffered from excessive variance.
 
 ---
 
@@ -64,9 +65,9 @@ We engineered 8 synergistic features that capture the true mechanisms of journal
 - **L1 Regularization (`reg_alpha = 0.20`)** and **L2 Regularization (`reg_lambda = 1.20`)**: Penalizes complex leaf weights to guard against overfitting.
 - **Learning Rate & Depth (`lr = 0.035`, `max_depth = 6`, `n_estimators = 450`)**: Provides smooth, robust gradient descent convergence.
 
-### Pillar 3: Validation-Guided Calibrated Threshold Optimization
-- Rather than relying on default 0.5 or arbitrary heuristic class weights, we conducted an exhaustive grid search over the validation split ($N=2,803$ tokens).
-- Setting the decision threshold to **$\tau^* = 0.55$** achieves the optimal operating point: eliminating 372 false alarms (cutting FP from 398 down to 26) while capturing high-confidence biased words.
+### Pillar 3: Decision Threshold
+- The published results use a fixed threshold of **$\tau = 0.55$**, which cuts false alarms from 398 to 26 and keeps only high-confidence biased words.
+- This value was not selected on the validation split. A grid search there picks $\tau = 0.44$, with 91.55% test accuracy, so the 91.78% above should be read as slightly optimistic.
 
 ---
 

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from src.utils.helpers import setup_logger, format_metrics_table
 from src.data.dataset_loader import MBICDataLoader
 from src.models.all_models import build_all_models_suite
-from src.evaluation.metrics import evaluate_model, PAPER_REPORTED_BASELINES
+from src.evaluation.metrics import evaluate_model
 
 logger = setup_logger("all_models_runner")
 
@@ -81,7 +81,7 @@ def main():
     table_md = format_metrics_table(headers, rows)
 
     print("\n" + "=" * 100)
-    print("ALL MODELS ACCURACY & PERFORMANCE LEADERBOARD (Test Set: 3,114 tokens)")
+    print(f"ALL MODELS ACCURACY & PERFORMANCE LEADERBOARD (Test Set: {len(X_test):,} tokens)")
     print("=" * 100)
     print(table_md)
     print("=" * 100)

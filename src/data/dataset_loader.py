@@ -1,5 +1,6 @@
+import csv
 import os
-from typing import Tuple, Dict, Any, Optional
+from typing import Dict, Any, Optional
 import pandas as pd
 from sklearn.model_selection import train_test_split
 from src.utils.helpers import load_config, setup_logger
@@ -13,7 +14,7 @@ class MBICDataLoader:
     
     Supports:
     - Raw sentence-level annotations with annotator metadata (1,700 sentences).
-    - Annotator demographics and political ideology records (784 annotators).
+    - Annotator demographics and political ideology records (1,345 survey responses).
     - Token-level dataset with engineered linguistic & contextual features (31,794 words).
     - Train / Validation / Test reproducible partitioning matching Spinde et al. (2021).
     """
@@ -40,34 +41,32 @@ class MBICDataLoader:
             return relative_path
         return os.path.join(self.base_dir, relative_path)
 
+    def _read_table(self, relative_path: str) -> pd.DataFrame:
+        """Read a parquet, Excel or CSV table; a missing parquet file falls back to the .xlsx next to it."""
+        path = self._resolve_path(relative_path)
+        if not os.path.exists(path):
+            alt_path = path.replace(".parquet", ".xlsx")
+            if not os.path.exists(alt_path):
+                raise FileNotFoundError(f"Dataset not found at {path} or {alt_path}")
+            path = alt_path
+
+        logger.info(f"Loading dataset from: {path}")
+        if path.endswith(".parquet"):
+            return pd.read_parquet(path)
+        if path.endswith((".xlsx", ".xls")):
+            return pd.read_excel(path)
+        return pd.read_csv(path)
+
     def load_raw_sentences(self) -> pd.DataFrame:
         """
         Load the sentence-level MBIC dataset (1,700 sentences from 14 topics).
         Contains sentence text, outlet, topic, type, and aggregated crowd annotations.
         """
-        rel_path = self.paths.get("raw_sentences", "data/raw/labeled_dataset.parquet")
-        abs_path = self._resolve_path(rel_path)
-        logger.info(f"Loading raw sentences dataset from: {abs_path}")
-
-        if os.path.exists(abs_path):
-            if abs_path.endswith(".parquet"):
-                return pd.read_parquet(abs_path)
-            elif abs_path.endswith((".xlsx", ".xls")):
-                return pd.read_excel(abs_path)
-            else:
-                return pd.read_csv(abs_path)
-        
-        # Fallback to xlsx if parquet not yet generated
-        alt_path = abs_path.replace(".parquet", ".xlsx")
-        if os.path.exists(alt_path):
-            logger.info(f"Loading fallback excel file: {alt_path}")
-            return pd.read_excel(alt_path)
-
-        raise FileNotFoundError(f"Sentence dataset not found at {abs_path} or {alt_path}")
+        return self._read_table(self.paths.get("raw_sentences", "data/raw/labeled_dataset.parquet"))
 
     def load_annotators(self) -> pd.DataFrame:
         """
-        Load annotator background characteristics (784 participants).
+        Load annotator background characteristics (1,345 survey responses).
         Includes demographics, education, political orientation, and news consumption.
         """
         rel_path = self.paths.get("annotators", "data/raw/annotators.csv")
@@ -76,7 +75,17 @@ class MBICDataLoader:
 
         if not os.path.exists(abs_path):
             raise FileNotFoundError(f"Annotator metadata file not found at {abs_path}")
-        return pd.read_csv(abs_path)
+
+        with open(abs_path, encoding="utf-8", newline="") as f:
+            reader = csv.reader(f)
+            header = next(reader)
+            # The list of news outlets (7th of 9 columns) has unquoted commas, so it spans several fields
+            rows = [r[:6] + [",".join(r[6:-2])] + r[-2:] for r in reader]
+
+        df = pd.DataFrame(rows, columns=header)
+        for col in ("age", "political_ideology"):
+            df[col] = pd.to_numeric(df[col])
+        return df
 
     def load_token_dataset(self, drop_missing_tfidf: bool = True) -> pd.DataFrame:
         """
@@ -86,24 +95,7 @@ class MBICDataLoader:
         Matches paper preprocessing:
         - Drops tokens where tfidf_art is missing (tokens from missing full articles).
         """
-        rel_path = self.paths.get("token_features_dataset", "data/processed/dt_final.parquet")
-        abs_path = self._resolve_path(rel_path)
-        logger.info(f"Loading token-level feature dataset from: {abs_path}")
-
-        if os.path.exists(abs_path):
-            if abs_path.endswith(".parquet"):
-                df = pd.read_parquet(abs_path)
-            elif abs_path.endswith((".xlsx", ".xls")):
-                df = pd.read_excel(abs_path)
-            else:
-                df = pd.read_csv(abs_path)
-        else:
-            alt_path = abs_path.replace(".parquet", ".xlsx")
-            if os.path.exists(alt_path):
-                logger.info(f"Loading fallback excel token dataset: {alt_path}")
-                df = pd.read_excel(alt_path)
-            else:
-                raise FileNotFoundError(f"Token dataset not found at {abs_path} or {alt_path}")
+        df = self._read_table(self.paths.get("token_features_dataset", "data/processed/dt_final.parquet"))
 
         if drop_missing_tfidf and "tfidf_art" in df.columns:
             initial_len = len(df)

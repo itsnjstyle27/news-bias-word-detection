@@ -1,7 +1,15 @@
-from typing import Union, Optional, Dict
+from typing import Union, Optional, Dict, List
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
+
+
+def _lexicon_hits(X: pd.DataFrame, columns: List[str]) -> np.ndarray:
+    """Return 1 for each word that is flagged in any of the lexicon columns, else 0."""
+    missing = [c for c in columns if c not in X.columns]
+    if missing:
+        raise ValueError(f"Lexicon columns {missing} not found in input DataFrame.")
+    return (X[columns] == 1).any(axis=1).astype(int).values
 
 
 class BaseBaseline(BaseEstimator, ClassifierMixin):
@@ -46,19 +54,11 @@ class NegativeSentimentBaselineClassifier(BaseBaseline):
     Replicates the B2 baseline from Table 7 of Spinde et al. (2021).
     """
 
-    def __init__(self, feature_col: str = "negative_conc", fallback_lexicon: Optional[set] = None):
+    def __init__(self, feature_col: str = "negative_conc"):
         self.feature_col = feature_col
-        self.fallback_lexicon = fallback_lexicon or set()
 
-    def predict(self, X: Union[pd.DataFrame, np.ndarray]) -> np.ndarray:
-        if isinstance(X, pd.DataFrame) and self.feature_col in X.columns:
-            preds = (X[self.feature_col] == 1).astype(int).values
-            return preds
-        elif isinstance(X, pd.DataFrame) and "text_low" in X.columns:
-            preds = X["text_low"].apply(lambda w: 1 if w in self.fallback_lexicon else 0).values
-            return preds
-        else:
-            raise ValueError(f"Feature column '{self.feature_col}' not found in input DataFrame.")
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return _lexicon_hits(X, [self.feature_col])
 
 
 class SentimentPolarityBaselineClassifier(BaseBaseline):
@@ -68,28 +68,12 @@ class SentimentPolarityBaselineClassifier(BaseBaseline):
     Replicates the B3 baseline from Table 7 of Spinde et al. (2021).
     """
 
-    def __init__(
-        self,
-        neg_col: str = "negative_conc",
-        pos_col: str = "positive_conc",
-        fallback_pos_lexicon: Optional[set] = None,
-        fallback_neg_lexicon: Optional[set] = None,
-    ):
+    def __init__(self, neg_col: str = "negative_conc", pos_col: str = "positive_conc"):
         self.neg_col = neg_col
         self.pos_col = pos_col
-        self.fallback_pos_lexicon = fallback_pos_lexicon or set()
-        self.fallback_neg_lexicon = fallback_neg_lexicon or set()
 
-    def predict(self, X: Union[pd.DataFrame, np.ndarray]) -> np.ndarray:
-        if isinstance(X, pd.DataFrame) and self.neg_col in X.columns and self.pos_col in X.columns:
-            preds = ((X[self.neg_col] == 1) | (X[self.pos_col] == 1)).astype(int).values
-            return preds
-        elif isinstance(X, pd.DataFrame) and "text_low" in X.columns:
-            combined = self.fallback_pos_lexicon.union(self.fallback_neg_lexicon)
-            preds = X["text_low"].apply(lambda w: 1 if w in combined else 0).values
-            return preds
-        else:
-            raise ValueError(f"Columns '{self.neg_col}' or '{self.pos_col}' not found in input DataFrame.")
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return _lexicon_hits(X, [self.neg_col, self.pos_col])
 
 
 class SemiAutomatedBiasLexiconBaselineClassifier(BaseBaseline):
@@ -100,19 +84,11 @@ class SemiAutomatedBiasLexiconBaselineClassifier(BaseBaseline):
     Replicates the B4 baseline from Table 7 of Spinde et al. (2021).
     """
 
-    def __init__(self, feature_col: str = "bias_lexicon", fallback_bias_words: Optional[set] = None):
+    def __init__(self, feature_col: str = "bias_lexicon"):
         self.feature_col = feature_col
-        self.fallback_bias_words = fallback_bias_words or set()
 
-    def predict(self, X: Union[pd.DataFrame, np.ndarray]) -> np.ndarray:
-        if isinstance(X, pd.DataFrame) and self.feature_col in X.columns:
-            preds = (X[self.feature_col] == 1).astype(int).values
-            return preds
-        elif isinstance(X, pd.DataFrame) and "text_low" in X.columns:
-            preds = X["text_low"].apply(lambda w: 1 if w in self.fallback_bias_words else 0).values
-            return preds
-        else:
-            raise ValueError(f"Feature column '{self.feature_col}' not found in input DataFrame.")
+    def predict(self, X: pd.DataFrame) -> np.ndarray:
+        return _lexicon_hits(X, [self.feature_col])
 
 
 def get_paper_baselines(random_state: int = 42) -> Dict[str, BaseBaseline]:

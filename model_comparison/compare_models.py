@@ -28,21 +28,15 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import seaborn as sns
 
-# Suppress background logs and sklearn convergence warnings for clean, to-the-point console output
-warnings.filterwarnings("ignore")
-logging.disable(logging.INFO)
-
 # Ensure project root is in sys.path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from src.utils.helpers import setup_logger, format_metrics_table
+from src.utils.helpers import format_metrics_table
 from src.data.dataset_loader import MBICDataLoader
 from src.models.all_models import build_all_models_suite
 from src.evaluation.metrics import evaluate_model
-
-logger = setup_logger("model_comparison")
 
 # Top 10 Best Models Selected from the Research Paper
 TOP_10_MODEL_NAMES = [
@@ -85,7 +79,7 @@ def run_top10_comparison(output_dir: str = None) -> List[Dict[str, Any]]:
 
     # Get suite of all models and filter to top 10
     all_models = build_all_models_suite(random_state=42)
-    top_models = {name: all_models[name] for name in TOP_10_MODEL_NAMES if name in all_models}
+    top_models = {name: all_models[name] for name in TOP_10_MODEL_NAMES}
 
     results = []
     test_words = X_test["text"].values if "text" in X_test.columns else np.array(["word"] * n_test)
@@ -94,60 +88,56 @@ def run_top10_comparison(output_dir: str = None) -> List[Dict[str, Any]]:
         t0 = time.time()
         # Clean progress indicator
         print(f"  [{idx:>2}/10] {name:<36} ... ", end="", flush=True)
-        try:
-            model.fit(X_train, y_train)
-            metrics = evaluate_model(model, X_test, y_test, model_name=name)
-            elapsed = time.time() - t0
+        model.fit(X_train, y_train)
+        metrics = evaluate_model(model, X_test, y_test, model_name=name)
+        elapsed = time.time() - t0
 
-            # Compute detailed word counts
-            tp = int(metrics["tp"])
-            tn = int(metrics["tn"])
-            fp = int(metrics["fp"])
-            fn = int(metrics["fn"])
+        # Compute detailed word counts
+        tp = int(metrics["tp"])
+        tn = int(metrics["tn"])
+        fp = int(metrics["fp"])
+        fn = int(metrics["fn"])
 
-            correct_words_count = tp + tn
-            failed_words_count = fp + fn
-            correct_words_pct = (correct_words_count / n_test) * 100
-            failed_words_pct = (failed_words_count / n_test) * 100
+        correct_words_count = tp + tn
+        failed_words_count = fp + fn
+        correct_words_pct = (correct_words_count / n_test) * 100
+        failed_words_pct = (failed_words_count / n_test) * 100
 
-            # Retrieve predictions to identify sample correctly predicted & failed words
-            y_pred = model.predict(X_test)
-            y_pred_arr = np.asarray(y_pred)
-            y_true_arr = np.asarray(y_test)
+        # Retrieve predictions to identify sample correctly predicted & failed words
+        y_pred_arr = np.asarray(model.predict(X_test))
+        y_true_arr = np.asarray(y_test)
 
-            tp_indices = np.where((y_true_arr == 1) & (y_pred_arr == 1))[0]
-            fp_indices = np.where((y_true_arr == 0) & (y_pred_arr == 1))[0]
-            fn_indices = np.where((y_true_arr == 1) & (y_pred_arr == 0))[0]
+        tp_indices = np.where((y_true_arr == 1) & (y_pred_arr == 1))[0]
+        fp_indices = np.where((y_true_arr == 0) & (y_pred_arr == 1))[0]
+        fn_indices = np.where((y_true_arr == 1) & (y_pred_arr == 0))[0]
 
-            sample_tp_words = list(pd.Series(test_words[tp_indices]).value_counts().head(8).index)
-            sample_fp_words = list(pd.Series(test_words[fp_indices]).value_counts().head(8).index)
-            sample_fn_words = list(pd.Series(test_words[fn_indices]).value_counts().head(8).index)
+        sample_tp_words = list(pd.Series(test_words[tp_indices]).value_counts().head(8).index)
+        sample_fp_words = list(pd.Series(test_words[fp_indices]).value_counts().head(8).index)
+        sample_fn_words = list(pd.Series(test_words[fn_indices]).value_counts().head(8).index)
 
-            record = {
-                "model": name,
-                "accuracy": round(float(metrics["accuracy"]), 4),
-                "accuracy_pct": round(float(metrics["accuracy"]) * 100, 2),
-                "f1": round(float(metrics["f1"]), 4),
-                "precision": round(float(metrics["precision"]), 4),
-                "recall": round(float(metrics["recall"]), 4),
-                "roc_auc": round(float(metrics["roc_auc"]), 4),
-                "tp": tp,
-                "tn": tn,
-                "fp": fp,
-                "fn": fn,
-                "correct_words_count": correct_words_count,
-                "failed_words_count": failed_words_count,
-                "correct_words_pct": round(correct_words_pct, 2),
-                "failed_words_pct": round(failed_words_pct, 2),
-                "sample_correctly_predicted_biased_words": sample_tp_words,
-                "sample_failed_false_alarms": sample_fp_words,
-                "sample_failed_missed_bias": sample_fn_words,
-                "elapsed_sec": round(elapsed, 2),
-            }
-            results.append(record)
-            print(f"Done ({record['accuracy_pct']}% Acc | {correct_words_count:,} Correct | {elapsed:.1f}s)")
-        except Exception as e:
-            print(f"Failed ({e})")
+        record = {
+            "model": name,
+            "accuracy": round(float(metrics["accuracy"]), 4),
+            "accuracy_pct": round(float(metrics["accuracy"]) * 100, 2),
+            "f1": round(float(metrics["f1"]), 4),
+            "precision": round(float(metrics["precision"]), 4),
+            "recall": round(float(metrics["recall"]), 4),
+            "roc_auc": round(float(metrics["roc_auc"]), 4),
+            "tp": tp,
+            "tn": tn,
+            "fp": fp,
+            "fn": fn,
+            "correct_words_count": correct_words_count,
+            "failed_words_count": failed_words_count,
+            "correct_words_pct": round(correct_words_pct, 2),
+            "failed_words_pct": round(failed_words_pct, 2),
+            "sample_correctly_predicted_biased_words": sample_tp_words,
+            "sample_failed_false_alarms": sample_fp_words,
+            "sample_failed_missed_bias": sample_fn_words,
+            "elapsed_sec": round(elapsed, 2),
+        }
+        results.append(record)
+        print(f"Done ({record['accuracy_pct']}% Acc | {correct_words_count:,} Correct | {elapsed:.1f}s)")
 
     # Sort results by Accuracy descending
     results = sorted(results, key=lambda x: x["accuracy"], reverse=True)
@@ -177,24 +167,25 @@ def run_top10_comparison(output_dir: str = None) -> List[Dict[str, Any]]:
     top_acc = results[0]
     print("\nKEY TAKEAWAYS:")
     print(f"  * Highest Accuracy: {top_acc['model']} at {top_acc['accuracy_pct']}% ({top_acc['correct_words_count']:,}/{n_test:,} words correct).")
-    print("  * Highest Recall & F1: XGBoost (Fine-Tuned & Weighted) with 69.87% recall, but accuracy is 84.30% due to 398 false alarms.")
-    print("  * Next Step: Check 'optimized_model/' for our champion model that eliminates false alarms to reach 91.84% accuracy.")
+    top_f1 = max(results, key=lambda r: r["f1"])
+    print(f"  * Highest F1: {top_f1['model']} with {top_f1['f1']:.4f} ({top_f1['recall']:.2%} recall), at {top_f1['accuracy_pct']:.2f}% accuracy due to {top_f1['fp']} false alarms.")
+    print("  * Next Step: See 'optimized_model/' for our model, which trades recall for fewer false alarms.")
 
     # Save outputs
-    save_summary_files(results, output_dir, n_test)
+    save_summary_files(results, output_dir, n_pos, n_neg)
     generate_comparison_plots(results, plots_dir, n_test)
 
     print("\nARTIFACTS SAVED:")
-    print(f"  * Detailed Report: model_comparison/MODEL_COMPARISON_REPORT.md")
-    print(f"  * CSV Table:       model_comparison/model_comparison_table.csv")
-    print(f"  * JSON Metrics:    model_comparison/comparison_summary.json")
-    print(f"  * Graphs:          model_comparison/plots/ (5 PNG figures)")
+    print(f"  * Detailed Report: {os.path.join(output_dir, 'MODEL_COMPARISON_REPORT.md')}")
+    print(f"  * CSV Table:       {os.path.join(output_dir, 'model_comparison_table.csv')}")
+    print(f"  * JSON Metrics:    {os.path.join(output_dir, 'comparison_summary.json')}")
+    print(f"  * Graphs:          {plots_dir} (5 PNG figures)")
     print("=" * 115 + "\n")
 
     return results
 
 
-def save_summary_files(results: List[Dict[str, Any]], output_dir: str, n_test: int):
+def save_summary_files(results: List[Dict[str, Any]], output_dir: str, n_pos: int, n_neg: int):
     """Save JSON, CSV and Markdown comparison reports."""
     # 1. JSON
     json_path = os.path.join(output_dir, "comparison_summary.json")
@@ -251,7 +242,7 @@ def save_summary_files(results: List[Dict[str, Any]], output_dir: str, n_test: i
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("# Model Comparison Report: Top 10 Models from Research Paper\n\n")
         f.write("> **Benchmark Reference**: *Automated identification of bias inducing words in news articles using linguistic and context-oriented features* (Spinde et al., Elsevier 2021)\n\n")
-        f.write(f"Evaluated on identical held-out test split of **{n_test:,} words** (302 biased words, 2,812 non-biased words) with fixed `random_state=42`.\n\n")
+        f.write(f"Evaluated on identical held-out test split of **{n_pos + n_neg:,} words** ({n_pos:,} biased words, {n_neg:,} non-biased words) with fixed `random_state=42`.\n\n")
         f.write("## Comprehensive Performance & Confusion Matrix Table\n\n")
         f.write(table_md)
         f.write("\n\n---\n\n")
@@ -266,14 +257,20 @@ def save_summary_files(results: List[Dict[str, Any]], output_dir: str, n_test: i
 
         f.write("\n\n---\n\n")
         f.write("## Key Empirical Observations\n\n")
+        by_name = {r["model"]: r for r in results}
+        forest, mlp = by_name["Random Forest (Weighted)"], by_name["Multilayer Perceptron (MLP)"]
+        xgb = by_name["XGBoost (Fine-Tuned & Weighted)"]
+        b2, b4 = by_name["B2: Negative Sentiment Lexicon"], by_name["B4: Semi-Automated Bias Lexicon"]
+
         f.write("1. **The Accuracy Paradox in Imbalanced Word Data**:\n")
-        f.write("   - Models like *Random Forest* (91.43%) and *Multilayer Perceptron* (91.36%) achieve high accuracy by playing conservative—they predict very few positive words, resulting in low recall (0.24 - 0.38).\n")
-        f.write("   - Conversely, the paper's champion *XGBoost (Fine-Tuned & Weighted)* achieves the highest balanced F1 (0.4632) and high recall (0.6987), but sacrifices raw accuracy (84.30%) due to 398 False Positives.\n")
+        f.write(f"   - Only {n_pos / (n_pos + n_neg):.1%} of the words are biased, so a model that never flags a word already scores {n_neg / (n_pos + n_neg):.2%} accuracy.\n")
+        f.write(f"   - *Random Forest* ({forest['accuracy_pct']:.2f}%) and *Multilayer Perceptron* ({mlp['accuracy_pct']:.2f}%) achieve high accuracy by predicting few positive words, resulting in low recall ({mlp['recall']:.2f} - {forest['recall']:.2f}).\n")
+        f.write(f"   - Conversely, the paper's champion *XGBoost (Fine-Tuned & Weighted)* reaches an F1 of {xgb['f1']:.4f} and high recall ({xgb['recall']:.4f}), but sacrifices raw accuracy ({xgb['accuracy_pct']:.2f}%) due to {xgb['fp']} False Positives.\n")
         f.write("2. **Lexicon Baselines vs. ML Classifiers**:\n")
-        f.write("   - The *Negative Sentiment Lexicon (B2)* achieves 86.45% accuracy and F1 of 0.4023, confirming that word bias heavily correlates with negative affective words.\n")
-        f.write("   - The *Semi-Automated Bias Lexicon (B4)* has high precision (62.07%) and 90.75% accuracy, but misses 88.08% of biased words (only 36 detected out of 302) because static lexica cannot adapt to dynamic linguistic context.\n")
+        f.write(f"   - The *Negative Sentiment Lexicon (B2)* achieves {b2['accuracy_pct']:.2f}% accuracy and F1 of {b2['f1']:.4f}: many biased words are also negative words.\n")
+        f.write(f"   - The *Semi-Automated Bias Lexicon (B4)* has high precision ({b4['precision']:.2%}) and {b4['accuracy_pct']:.2f}% accuracy, but misses {1 - b4['recall']:.2%} of biased words (only {b4['tp']} detected out of {n_pos}), because a fixed word list does not adapt to context.\n")
         f.write("3. **The Need for Optimization**:\n")
-        f.write("   - To build the ultimate model, we must bridge this divide: achieving the high recall and F1 of XGBoost while eliminating false alarms to attain the **highest accuracy (>91.5%+)** of any model.\n")
+        f.write("   - No model combines the recall of XGBoost with few false alarms. The model in `optimized_model/` cuts the false alarms and gives up recall for it.\n")
 
 
 def generate_comparison_plots(results: List[Dict[str, Any]], plots_dir: str, n_test: int):
@@ -357,8 +354,8 @@ def generate_comparison_plots(results: List[Dict[str, Any]], plots_dir: str, n_t
     correct_counts = [r["correct_words_count"] for r in sorted_by_correct]
     failed_counts = [r["failed_words_count"] for r in sorted_by_correct]
 
-    b1 = ax.barh(m_names, correct_counts, color="#2E7D32", height=0.6, label="Correctly Classified Words (TP + TN)", edgecolor="black", alpha=0.9)
-    b2 = ax.barh(m_names, failed_counts, left=correct_counts, color="#D32F2F", height=0.6, label="Failed Words (FP + FN)", edgecolor="black", alpha=0.88)
+    ax.barh(m_names, correct_counts, color="#2E7D32", height=0.6, label="Correctly Classified Words (TP + TN)", edgecolor="black", alpha=0.9)
+    ax.barh(m_names, failed_counts, left=correct_counts, color="#D32F2F", height=0.6, label="Failed Words (FP + FN)", edgecolor="black", alpha=0.88)
 
     ax.set_xlim(0, n_test * 1.08)
     ax.set_xlabel("Total Word Count", fontsize=12, fontweight="bold", labelpad=10)
@@ -386,7 +383,7 @@ def generate_comparison_plots(results: List[Dict[str, Any]], plots_dir: str, n_t
     for m_idx, (metric_key, m_label, m_col) in enumerate(zip(metrics_to_plot, metric_labels, metric_colors)):
         vals = [r[metric_key] for r in results]
         offset = (m_idx - 2) * width
-        rects = ax.bar(x + offset, vals, width, label=m_label, color=m_col, edgecolor="black", alpha=0.9)
+        ax.bar(x + offset, vals, width, label=m_label, color=m_col, edgecolor="black", alpha=0.9)
 
     ax.set_ylabel("Metric Score (0.0 to 1.0)", fontsize=12, fontweight="bold")
     ax.set_title("Multi-Metric Evaluation: Top 10 Research Paper Models", fontsize=14, fontweight="bold", pad=15)
@@ -429,6 +426,9 @@ def generate_comparison_plots(results: List[Dict[str, Any]], plots_dir: str, n_t
 
 
 def main():
+    # Keep the console output to the progress lines and tables
+    warnings.filterwarnings("ignore")
+    logging.disable(logging.INFO)
     run_top10_comparison()
 
 

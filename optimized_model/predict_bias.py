@@ -6,20 +6,20 @@ Uses the trained Champion Optimized Model to analyze any sentence or word:
 - Identifies whether each token is bias-inducing.
 - Displays prediction confidence probabilities.
 - Explains the linguistic trigger features (sentiment, subjectivity, boosters, etc.).
+
+A word gets the features of its first occurrence in the MBIC dataset, context features included.
+Its score therefore does not depend on the sentence that is typed in.
 """
 
 import os
+import re
 import sys
 import argparse
-from typing import List, Dict, Any
-
-import numpy as np
-import pandas as pd
-
 import logging
 import warnings
-warnings.filterwarnings("ignore")
-logging.disable(logging.INFO)
+from typing import List, Dict, Any
+
+import pandas as pd
 
 # Ensure project root is in sys.path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -39,35 +39,35 @@ class BiasInferenceEngine:
 
     def __init__(self, model_path: str = DEFAULT_MODEL_PATH):
         if not os.path.exists(model_path):
-            # If not yet trained, train it now
+            if model_path != DEFAULT_MODEL_PATH:
+                raise FileNotFoundError(f"Model file not found: {model_path}")
+            # Not trained yet: training writes the model to the default path
             from optimized_model.train_optimized_model import train_and_evaluate
-            train_and_evaluate(os.path.dirname(os.path.abspath(__file__)))
+            train_and_evaluate()
 
         self.model = OptimizedNewsBiasClassifier.load(model_path)
-        
-        # Load dataset feature template for realistic feature representations
-        loader = MBICDataLoader()
-        self.df_tokens = loader.load_token_dataset(drop_missing_tfidf=True)
-        # Create quick lookup dictionary by lowercase word
-        self.word_lookup = {}
-        for _, row in self.df_tokens.iterrows():
-            w = str(row.get("text_low", "")).lower()
-            if w and w not in self.word_lookup:
-                self.word_lookup[w] = row
+
+        # First dataset row of each word, indexed by the lowercase word
+        df_tokens = MBICDataLoader().load_token_dataset(drop_missing_tfidf=True)
+        self.word_rows = df_tokens.set_index(df_tokens["text_low"].str.lower())
+        self.word_rows = self.word_rows[~self.word_rows.index.duplicated()]
 
         # Default feature row for unknown words
-        self.default_row = self.df_tokens.iloc[0].copy()
+        self.default_row = df_tokens.iloc[0].copy()
         for col in self.default_row.index:
             if pd.api.types.is_numeric_dtype(type(self.default_row[col])):
                 self.default_row[col] = 0
 
     def analyze_tokens(self, tokens: List[str]) -> List[Dict[str, Any]]:
         """Predict bias on a list of tokens."""
+        if not tokens:
+            return []
+
         rows = []
         for t in tokens:
             t_low = t.lower()
-            if t_low in self.word_lookup:
-                r = self.word_lookup[t_low].copy()
+            if t_low in self.word_rows.index:
+                r = self.word_rows.loc[t_low].copy()
                 r["text"] = t
             else:
                 r = self.default_row.copy()
@@ -122,16 +122,11 @@ class BiasInferenceEngine:
 
     def analyze_sentence(self, sentence: str) -> List[Dict[str, Any]]:
         """Tokenize sentence and predict bias for each word."""
-        # Simple punctuation-aware tokenization
-        import re
-        tokens = re.findall(r"\b[\w'-]+\b|[^\w\s]", sentence)
-        # Filter to alphanumeric words
-        words = [t for t in tokens if re.search(r"\w", t)]
-        return self.analyze_tokens(words)
+        return self.analyze_tokens(re.findall(r"\b[\w'-]+\b", sentence))
 
 
 def print_sentence_analysis(sentence: str, results: List[Dict[str, Any]], threshold: float):
-    """Format and print beautiful terminal output."""
+    """Print the per-word results as a table."""
     print("\n" + "=" * 90)
     print("[NEWS BIAS TOKEN ANALYSIS]")
     print("=" * 90)
@@ -157,6 +152,9 @@ def print_sentence_analysis(sentence: str, results: List[Dict[str, Any]], thresh
 
 
 def main():
+    warnings.filterwarnings("ignore")
+    logging.disable(logging.INFO)
+
     parser = argparse.ArgumentParser(description="Predict bias-inducing words in news statements.")
     parser.add_argument("--sentence", type=str, default=None, help="News sentence to analyze.")
     parser.add_argument("--word", type=str, default=None, help="Single word to analyze.")

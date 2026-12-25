@@ -55,17 +55,17 @@ This folder provides a self-contained, reproducible evaluation comparing the **1
 
 ## 🖼️ Generated Comparison Visualizations
 
-The script generates 5 high-resolution figures stored in [`plots/`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/plots):
+The script generates 5 high-resolution figures stored in [`plots/`](plots):
 
-1. **[`1_model_accuracy_comparison.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/plots/1_model_accuracy_comparison.png)**:  
+1. **[`1_model_accuracy_comparison.png`](plots/1_model_accuracy_comparison.png)**:  
    Horizontal bar chart comparing overall accuracy across all 10 models with percentage callouts.
-2. **[`2_confusion_matrices_grid.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/plots/2_confusion_matrices_grid.png)**:  
+2. **[`2_confusion_matrices_grid.png`](plots/2_confusion_matrices_grid.png)**:  
    $2 \times 5$ multi-panel heatmap grid displaying TP, TN, FP, and FN for every model.
-3. **[`3_correct_vs_failed_word_counts.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/plots/3_correct_vs_failed_word_counts.png)**:  
+3. **[`3_correct_vs_failed_word_counts.png`](plots/3_correct_vs_failed_word_counts.png)**:  
    Stacked bar chart illustrating total correctly classified words vs. failed words.
-4. **[`4_comprehensive_metrics_comparison.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/plots/4_comprehensive_metrics_comparison.png)**:  
+4. **[`4_comprehensive_metrics_comparison.png`](plots/4_comprehensive_metrics_comparison.png)**:  
    Grouped comparison of Accuracy, F1-Score, Precision, Recall, and ROC AUC side-by-side.
-5. **[`5_error_distribution_breakdown.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/plots/5_error_distribution_breakdown.png)**:  
+5. **[`5_error_distribution_breakdown.png`](plots/5_error_distribution_breakdown.png)**:  
    Side-by-side analysis of False Positives (False Alarms) vs. False Negatives (Missed Bias).
 
 ---
@@ -73,7 +73,7 @@ The script generates 5 high-resolution figures stored in [`plots/`](file:///c:/U
 ## 🚀 How to Run
 
 ### Method 1: On Windows (Double-Click)
-Double-click [`run_comparison.bat`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/run_comparison.bat) in File Explorer.
+Double-click [`run_comparison.bat`](run_comparison.bat) in File Explorer.
 
 ### Method 2: Terminal / Command Line
 ```bash

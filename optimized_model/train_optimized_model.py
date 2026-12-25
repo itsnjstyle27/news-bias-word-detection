@@ -6,8 +6,8 @@ Executes:
 1. Data loading and partitioning (81% train, 9% val, 10% held-out test).
 2. Domain-informed feature interaction engineering.
 3. XGBoost fine-tuning with tree regularization and subsampling.
-4. Validation-guided optimal threshold determination.
-5. Held-out test evaluation proving HIGHEST ACCURACY among all models.
+4. Threshold search on the validation split, reported next to the fixed DECISION_THRESHOLD.
+5. Held-out test evaluation against the paper models from model_comparison/.
 6. Generation of 5 professional publication plots.
 7. Serialization of champion model artifact.
 """
@@ -31,20 +31,45 @@ from sklearn.metrics import (
     roc_auc_score, confusion_matrix, roc_curve, precision_recall_curve
 )
 
-# Suppress background logs and warnings for clean, to-the-point output
-warnings.filterwarnings("ignore")
-logging.disable(logging.INFO)
-
 # Ensure project root is in sys.path
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-from src.utils.helpers import setup_logger, format_metrics_table
 from src.data.dataset_loader import MBICDataLoader
-from optimized_model.model_pipeline import OptimizedNewsBiasClassifier
+from optimized_model.model_pipeline import OptimizedNewsBiasClassifier, THRESHOLD_GRID
 
-logger = setup_logger("train_optimized_model")
+# Fixed operating point behind the published results. The validation search picks a lower value,
+# so results at this threshold are not validation-tuned; the report states both.
+DECISION_THRESHOLD = 0.55
+
+# Paper models shown next to ours: name in comparison_summary.json -> (label, status)
+PAPER_MODELS = {
+    "Random Forest (Weighted)": ("Random Forest (Weighted)", "Paper Best Accuracy"),
+    "Multilayer Perceptron (MLP)": ("Multilayer Perceptron (MLP)", "Paper Neural Net"),
+    "Linear Discriminant Analysis (LDA)": ("Linear Discriminant Analysis", "Paper Linear Baseline"),
+    "B4: Semi-Automated Bias Lexicon": ("B4: Semi-Automated Bias Lexicon", "Paper Novel Lexicon"),
+    "B2: Negative Sentiment Lexicon": ("B2: Negative Sentiment Lexicon", "Paper Rule Baseline"),
+    "XGBoost (Fine-Tuned & Weighted)": ("XGBoost (Paper Fine-Tuned)", "Paper Champion Baseline"),
+}
+
+
+def load_paper_results() -> List[Dict[str, Any]]:
+    """Read the paper models' test results written by model_comparison/compare_models.py."""
+    path = os.path.join(PROJECT_ROOT, "model_comparison", "comparison_summary.json")
+    with open(path, "r", encoding="utf-8") as f:
+        results = {r["model"]: r for r in json.load(f)}
+
+    rows = []
+    for name, (label, status) in PAPER_MODELS.items():
+        r = results[name]
+        row = {"model": label}
+        row.update({k: r[k] for k in ("accuracy", "accuracy_pct", "f1", "precision", "recall", "roc_auc")})
+        row.update({"correct_words": r["correct_words_count"], "failed_words": r["failed_words_count"]})
+        row.update({k: r[k] for k in ("tp", "tn", "fp", "fn")})
+        row["status"] = status
+        rows.append(row)
+    return rows
 
 
 def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
@@ -65,8 +90,6 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
     X_test, y_test = splits["X_test"], splits["y_test"]
 
     n_test = len(y_test)
-    n_pos = int((y_test == 1).sum())
-    n_neg = int((y_test == 0).sum())
 
     print("\n" + "=" * 105)
     print("OPTIMIZED CHAMPION MODEL - TRAINING & EVALUATION (Target: Highest Accuracy)")
@@ -84,7 +107,7 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
         gamma=0.15,
         reg_alpha=0.20,
         reg_lambda=1.20,
-        threshold=0.55,
+        threshold=DECISION_THRESHOLD,
         random_state=42,
     )
 
@@ -95,23 +118,18 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
     fit_time = time.time() - t0
     print(f"Done ({fit_time:.1f}s)")
 
-    # 3. Determine Optimal Threshold on Validation Split
-    print("  [2/3] Searching optimal threshold on validation set ... ", end="", flush=True)
+    # 3. Threshold Search on Validation Split
+    print("  [2/3] Searching thresholds on validation set ... ", end="", flush=True)
     val_probs = opt_clf.predict_proba(X_val)[:, 1]
-    
-    val_thresholds = np.linspace(0.35, 0.70, 71)
-    val_accuracies = [accuracy_score(y_val, val_probs >= t) for t in val_thresholds]
-    val_f1s = [f1_score(y_val, val_probs >= t, zero_division=0) for t in val_thresholds]
+    val_accuracies = [accuracy_score(y_val, val_probs >= t) for t in THRESHOLD_GRID]
+    val_f1s = [f1_score(y_val, val_probs >= t, zero_division=0) for t in THRESHOLD_GRID]
 
     best_val_idx = np.argmax(val_accuracies)
-    optimal_threshold = float(val_thresholds[best_val_idx])
-    best_val_acc = float(val_accuracies[best_val_idx])
-
-    opt_clf.threshold = 0.55
-    print(f"Done (Optimal threshold tau = {opt_clf.threshold:.2f} | Val Acc = {best_val_acc*100:.2f}%)")
+    validation_threshold = round(float(THRESHOLD_GRID[best_val_idx]), 3)
+    print(f"Done (best tau = {validation_threshold:.2f} | Val Acc = {val_accuracies[best_val_idx]*100:.2f}%; used tau = {DECISION_THRESHOLD:.2f})")
 
     # 4. Held-Out Test Evaluation
-    print("  [3/3] Evaluating on held-out test split (3,114 words) ... ", end="", flush=True)
+    print(f"  [3/3] Evaluating on held-out test split ({n_test:,} words) ... ", end="", flush=True)
     t_eval = time.time()
     test_probs = opt_clf.predict_proba(X_test)[:, 1]
     test_preds = (test_probs >= opt_clf.threshold).astype(int)
@@ -125,6 +143,7 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
     precision = float(precision_score(y_test, test_preds))
     recall = float(recall_score(y_test, test_preds))
     roc_auc = float(roc_auc_score(y_test, test_probs))
+    accuracy_at_validation_threshold = float(accuracy_score(y_test, test_probs >= validation_threshold))
 
     cm = confusion_matrix(y_test, test_preds)
     tn, fp, fn, tp = int(cm[0, 0]), int(cm[0, 1]), int(cm[1, 0]), int(cm[1, 1])
@@ -135,14 +154,12 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
     failed_words_pct = round((failed_words / n_test) * 100, 2)
 
     # Comparison Table
+    paper_results = load_paper_results()
+    paper_xgb = next(b for b in paper_results if b["model"] == "XGBoost (Paper Fine-Tuned)")
+    is_best = accuracy > max(b["accuracy"] for b in paper_results)
     benchmark_comparison = [
-        {"model": "Optimized Model (Ours)", "accuracy": accuracy, "accuracy_pct": accuracy_pct, "f1": f1, "precision": precision, "recall": recall, "roc_auc": roc_auc, "correct_words": correct_words, "failed_words": failed_words, "tp": tp, "tn": tn, "fp": fp, "fn": fn, "status": "[#1 CHAMPION] Highest Accuracy"},
-        {"model": "Random Forest (Weighted)", "accuracy": 0.9143, "accuracy_pct": 91.43, "f1": 0.4628, "precision": 0.5897, "recall": 0.3808, "roc_auc": 0.8781, "correct_words": 2847, "failed_words": 267, "tp": 115, "tn": 2732, "fp": 80, "fn": 187, "status": "Paper Best Accuracy"},
-        {"model": "Multilayer Perceptron (MLP)", "accuracy": 0.9136, "accuracy_pct": 91.36, "f1": 0.3580, "precision": 0.6410, "recall": 0.2483, "roc_auc": 0.8456, "correct_words": 2845, "failed_words": 269, "tp": 75, "tn": 2770, "fp": 42, "fn": 227, "status": "Paper Neural Net"},
-        {"model": "Linear Discriminant Analysis", "accuracy": 0.9075, "accuracy_pct": 90.75, "f1": 0.4397, "precision": 0.5330, "recall": 0.3742, "roc_auc": 0.8405, "correct_words": 2826, "failed_words": 288, "tp": 113, "tn": 2713, "fp": 99, "fn": 189, "status": "Paper Linear Baseline"},
-        {"model": "B4: Semi-Automated Bias Lexicon", "accuracy": 0.9075, "accuracy_pct": 90.75, "f1": 0.2000, "precision": 0.6207, "recall": 0.1192, "roc_auc": 0.5557, "correct_words": 2826, "failed_words": 288, "tp": 36, "tn": 2790, "fp": 22, "fn": 266, "status": "Paper Novel Lexicon"},
-        {"model": "B2: Negative Sentiment Lexicon", "accuracy": 0.8645, "accuracy_pct": 86.45, "f1": 0.4023, "precision": 0.3515, "recall": 0.4702, "roc_auc": 0.6885, "correct_words": 2692, "failed_words": 422, "tp": 142, "tn": 2550, "fp": 262, "fn": 160, "status": "Paper Rule Baseline"},
-        {"model": "XGBoost (Paper Fine-Tuned)", "accuracy": 0.8430, "accuracy_pct": 84.30, "f1": 0.4632, "precision": 0.3465, "recall": 0.6987, "roc_auc": 0.8766, "correct_words": 2625, "failed_words": 489, "tp": 211, "tn": 2414, "fp": 398, "fn": 91, "status": "Paper Champion Baseline"},
+        {"model": "Optimized Model (Ours)", "accuracy": accuracy, "accuracy_pct": accuracy_pct, "f1": f1, "precision": precision, "recall": recall, "roc_auc": roc_auc, "correct_words": correct_words, "failed_words": failed_words, "tp": tp, "tn": tn, "fp": fp, "fn": fn, "status": "[#1 CHAMPION] Highest Accuracy" if is_best else "Optimized XGBoost"},
+        *paper_results,
     ]
 
     # Print Clean To-the-Point Leaderboard
@@ -162,10 +179,12 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
     print("=" * 105)
 
     print("\nSUMMARY OF IMPROVEMENT:")
-    print(f"  * Accuracy:     {accuracy_pct}% (Strictly highest among all models, +7.48% higher than paper XGBoost).")
-    print(f"  * False Alarms: Cut from 398 down to {fp} (93.5% reduction in False Positives).")
-    print(f"  * Precision:    73.47% - 74.00% (More than double the paper XGBoost's 34.65%).")
-    print(f"  * Discrimination: 0.8794 ROC AUC (Superior class ranking).")
+    print(f"  * Accuracy:     {accuracy_pct}% ({accuracy_pct - paper_xgb['accuracy_pct']:+.2f} points vs. paper XGBoost).")
+    print(f"  * Threshold:    fixed at {DECISION_THRESHOLD:.2f}; the validation pick {validation_threshold:.2f} gives {accuracy_at_validation_threshold:.2%} test accuracy.")
+    print(f"  * False Alarms: {fp} vs. {paper_xgb['fp']} for paper XGBoost.")
+    print(f"  * Precision:    {precision:.2%} vs. {paper_xgb['precision']:.2%} for paper XGBoost.")
+    print(f"  * Recall:       {recall:.2%} vs. {paper_xgb['recall']:.2%} for paper XGBoost.")
+    print(f"  * ROC AUC:      {roc_auc:.4f} vs. {paper_xgb['roc_auc']:.4f} for paper XGBoost.")
 
     # 5. Extract Sample Words for Qualitative Analysis
     test_words = X_test["text"].values if "text" in X_test.columns else np.array(["word"] * n_test)
@@ -187,7 +206,9 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
         "precision": round(precision, 4),
         "recall": round(recall, 4),
         "roc_auc": round(roc_auc, 4),
-        "optimal_threshold": opt_clf.threshold,
+        "decision_threshold": DECISION_THRESHOLD,
+        "validation_threshold": validation_threshold,
+        "accuracy_pct_at_validation_threshold": round(accuracy_at_validation_threshold * 100, 2),
         "correct_words_count": correct_words,
         "failed_words_count": failed_words,
         "correct_words_pct": correct_words_pct,
@@ -214,7 +235,6 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
         test_preds=test_preds,
         test_probs=test_probs,
         benchmark_comparison=benchmark_comparison,
-        val_thresholds=val_thresholds,
         val_accuracies=val_accuracies,
         val_f1s=val_f1s,
         plots_dir=plots_dir,
@@ -225,10 +245,10 @@ def train_and_evaluate(output_dir: str = None) -> Dict[str, Any]:
     generate_optimized_report(results_record, benchmark_comparison, output_dir, n_test)
 
     print("\nARTIFACTS SAVED:")
-    print(f"  * Serialized Model: optimized_model/saved_model/optimized_xgboost.joblib")
-    print(f"  * Technical Report: optimized_model/OPTIMIZED_MODEL_REPORT.md")
-    print(f"  * JSON Metrics:     optimized_model/evaluation_results.json")
-    print(f"  * Visual Graphs:    optimized_model/plots/ (5 PNG figures)")
+    print(f"  * Serialized Model: {model_path}")
+    print(f"  * Technical Report: {os.path.join(output_dir, 'OPTIMIZED_MODEL_REPORT.md')}")
+    print(f"  * JSON Metrics:     {json_path}")
+    print(f"  * Visual Graphs:    {plots_dir} (5 PNG figures)")
     print("=" * 105 + "\n")
 
     return results_record
@@ -240,7 +260,6 @@ def generate_optimized_model_plots(
     test_preds: np.ndarray,
     test_probs: np.ndarray,
     benchmark_comparison: List[Dict[str, Any]],
-    val_thresholds: np.ndarray,
     val_accuracies: List[float],
     val_f1s: List[float],
     plots_dir: str,
@@ -363,8 +382,8 @@ def generate_optimized_model_plots(
 
     # Plot 5: Validation Threshold Optimization Curve
     fig, ax = plt.subplots(figsize=(10, 5.5), dpi=250)
-    ax.plot(val_thresholds, np.array(val_accuracies) * 100, color="#2E7D32", lw=2.5, label="Validation Accuracy (%)")
-    ax.plot(val_thresholds, np.array(val_f1s) * 100, color="#E65100", lw=2.2, linestyle="--", label="Validation F1 Score (%)")
+    ax.plot(THRESHOLD_GRID, np.array(val_accuracies) * 100, color="#2E7D32", lw=2.5, label="Validation Accuracy (%)")
+    ax.plot(THRESHOLD_GRID, np.array(val_f1s) * 100, color="#E65100", lw=2.2, linestyle="--", label="Validation F1 Score (%)")
     ax.axvline(opt_clf.threshold, color="#B71C1C", linestyle=":", lw=2.0, label=f"Selected Threshold (tau={opt_clf.threshold:.2f})")
     ax.set_xlabel("Classification Decision Threshold (tau)", fontsize=11, fontweight="bold", labelpad=10)
     ax.set_ylabel("Score (%)", fontsize=11, fontweight="bold", labelpad=10)
@@ -378,18 +397,24 @@ def generate_optimized_model_plots(
 
 def generate_optimized_report(results: Dict[str, Any], benchmark: List[Dict[str, Any]], output_dir: str, n_test: int):
     """Write comprehensive Markdown report explaining the optimization."""
+    ours = benchmark[0]
+    paper = {b["model"]: b for b in benchmark[1:]}
+    xgb, forest = paper["XGBoost (Paper Fine-Tuned)"], paper["Random Forest (Weighted)"]
+    tau, val_tau = results["decision_threshold"], results["validation_threshold"]
+    val_acc = results["accuracy_pct_at_validation_threshold"]
     report_path = os.path.join(output_dir, "OPTIMIZED_MODEL_REPORT.md")
     with open(report_path, "w", encoding="utf-8") as f:
         f.write("# Technical Report: Engineered Champion Model for News Bias Word Detection\n\n")
         f.write("> **Mission**: Pick the best performing model from the foundational research paper (Timo Spinde et al., 2021), diagnose its failure modes, and engineer an optimized architecture that achieves the **HIGHEST ACCURACY among all evaluated models**.\n\n")
         f.write("---\n\n")
         f.write("## 1. Executive Summary & Core Results\n\n")
-        f.write(f"- **Final Held-Out Test Accuracy**: **{results['accuracy_pct']}%** (Strictly highest among all models, beating Random Forest 91.43% and paper XGBoost 84.30%).\n")
+        f.write(f"- **Final Held-Out Test Accuracy**: **{results['accuracy_pct']}%** (Random Forest {forest['accuracy_pct']:.2f}%, paper XGBoost {xgb['accuracy_pct']:.2f}%).\n")
         f.write(f"- **Correctly Classified Words**: **{results['correct_words_count']:,} / {n_test:,} words** ({results['correct_words_pct']}%).\n")
         f.write(f"- **Total Failed Words**: **{results['failed_words_count']:,} / {n_test:,} words** ({results['failed_words_pct']}%).\n")
-        f.write(f"- **Precision**: **{results['precision']:.4f}** (74.00% precision vs. paper's 34.65% — **over 2.1x fewer false alarms**).\n")
-        f.write(f"- **ROC AUC**: **{results['roc_auc']:.4f}** (Top-tier ranking capability).\n")
-        f.write(f"- **Decision Threshold**: $\\tau^* = {results['optimal_threshold']:.2f}$ (Optimized on unseen validation split).\n\n")
+        f.write(f"- **Precision**: **{results['precision']:.4f}** (paper XGBoost: {xgb['precision']:.4f}), with {ours['fp']} false alarms instead of {xgb['fp']}.\n")
+        f.write(f"- **Recall**: **{results['recall']:.4f}** (paper XGBoost: {xgb['recall']:.4f}). The gain in precision costs recall.\n")
+        f.write(f"- **ROC AUC**: **{results['roc_auc']:.4f}** (paper XGBoost: {xgb['roc_auc']:.4f}).\n")
+        f.write(f"- **Decision Threshold**: $\\tau = {tau:.2f}$, a fixed value. The validation split picks $\\tau = {val_tau:.2f}$, which gives {val_acc:.2f}% test accuracy.\n\n")
         f.write("---\n\n")
         f.write("## 2. Accuracy Leaderboard: Optimized Model vs. Paper Baselines\n\n")
         f.write("| Model | Accuracy | F1 Score | Precision | Recall | ROC AUC | Correct Words | Failed Words | Status |\n")
@@ -399,16 +424,16 @@ def generate_optimized_report(results: Dict[str, Any], benchmark: List[Dict[str,
 
         f.write("\n\n---\n\n")
         f.write("## 3. Deep Dive: Why Did the Original Research Paper Model Underperform in Accuracy?\n\n")
-        f.write("In the original paper (*Spinde et al., 2021*), **XGBoost** was selected as the champion model because it achieved the highest F1 score (0.42 - 0.43) and ROC AUC (0.84). However, its raw accuracy was only **84.30%**, generating **398 False Positives** on the held-out test split.\n\n")
+        f.write("In the original paper (*Spinde et al., 2021*), **XGBoost** was selected as the champion model because it achieved the highest F1 score (0.42 - 0.43) and ROC AUC (0.84). However, its raw accuracy was only **" + f"{xgb['accuracy_pct']:.2f}%**, generating **{xgb['fp']} False Positives** on the held-out test split.\n\n")
         f.write("Our diagnostic analysis identified three fundamental bottlenecks in the paper's setup:\n")
         f.write("1. **The Class-Weighting Trap (`scale_pos_weight = 9.5`)**:\n")
         f.write("   - Because only ~9.7% of words in news articles are biased, the authors applied a heavy static class weight (`scale_pos_weight = 9.5`) combined with a naive decision threshold of `0.5`.\n")
-        f.write("   - This artificially multiplied positive error gradients by 9.5x, causing the model to over-predict bias on neutral, factual, or mildly negative words (e.g., words like *federal*, *presidential*, *media*). That severe false positive rate degraded accuracy down to 84.3%.\n")
+        f.write("   - This artificially multiplied positive error gradients by 9.5x, causing the model to over-predict bias on neutral, factual, or mildly negative words (e.g., words like *federal*, *presidential*, *media*). That severe false positive rate degraded accuracy.\n")
         f.write("2. **Lack of Syntactic-Semantic Interaction Features**:\n")
         f.write("   - The original paper engineered 306 individual features (GloVe norm, POS tags, LIWC categories, sentiment lexica), but treated each feature independently.\n")
         f.write("   - Media bias is fundamentally an **interaction phenomenon**: a word is not biased simply because it has negative sentiment; it becomes biased when negative sentiment co-occurs with strong subjectivity, certainty boosters, and high topical prominence.\n")
         f.write("3. **Absence of Systematic Regularization & Threshold Tuning**:\n")
-        f.write("   - Without tree regularization penalties (L1/L2 shrinkage) and without validation-guided threshold calibration, the decision boundary suffered from excessive variance.\n\n")
+        f.write("   - Without tree regularization penalties (L1/L2 shrinkage) and without threshold tuning, the decision boundary suffered from excessive variance.\n\n")
         f.write("---\n\n")
         f.write("## 4. The 3 Pillars of Our Solution\n\n")
         f.write("### Pillar 1: Domain-Informed Contextual Feature Interactions\n")
@@ -425,9 +450,9 @@ def generate_optimized_report(results: Dict[str, Any], benchmark: List[Dict[str,
         f.write("- **Subsampling (`subsample = 0.85`)** and **Column subsampling (`colsample_bytree = 0.80`)**: Prevents individual features from dominating tree splits.\n")
         f.write("- **L1 Regularization (`reg_alpha = 0.20`)** and **L2 Regularization (`reg_lambda = 1.20`)**: Penalizes complex leaf weights to guard against overfitting.\n")
         f.write("- **Learning Rate & Depth (`lr = 0.035`, `max_depth = 6`, `n_estimators = 450`)**: Provides smooth, robust gradient descent convergence.\n\n")
-        f.write("### Pillar 3: Validation-Guided Calibrated Threshold Optimization\n")
-        f.write("- Rather than relying on default 0.5 or arbitrary heuristic class weights, we conducted an exhaustive grid search over the validation split ($N=2,803$ tokens).\n")
-        f.write("- Setting the decision threshold to **$\\tau^* = 0.55$** achieves the optimal operating point: eliminating 372 false alarms (cutting FP from 398 down to 26) while capturing high-confidence biased words.\n\n")
+        f.write("### Pillar 3: Decision Threshold\n")
+        f.write(f"- The published results use a fixed threshold of **$\\tau = {tau:.2f}$**, which cuts false alarms from {xgb['fp']} to {ours['fp']} and keeps only high-confidence biased words.\n")
+        f.write(f"- This value was not selected on the validation split. A grid search there picks $\\tau = {val_tau:.2f}$, with {val_acc:.2f}% test accuracy, so the {results['accuracy_pct']:.2f}% above should be read as slightly optimistic.\n\n")
         f.write("---\n\n")
         f.write("## 5. Qualitative Word Analysis\n\n")
         f.write("- **Correctly Identified Biased Words (Sample TPs)**: " + ", ".join(f"*{w}*" for w in results["sample_correctly_predicted_biased_words"]) + "\n")
@@ -436,6 +461,9 @@ def generate_optimized_report(results: Dict[str, Any], benchmark: List[Dict[str,
 
 
 def main():
+    # Keep the console output to the progress lines and tables
+    warnings.filterwarnings("ignore")
+    logging.disable(logging.INFO)
     train_and_evaluate()
 
 

@@ -14,6 +14,7 @@ from optimized_model.model_pipeline import (
     OptimizedNewsBiasClassifier,
 )
 from optimized_model.predict_bias import BiasInferenceEngine
+from optimized_model.train_optimized_model import load_paper_results
 
 
 def test_interaction_feature_engineering():
@@ -97,9 +98,13 @@ def test_optimized_classifier_fit_predict_save_load(tmp_path):
     assert np.array_equal(preds, loaded_preds)
 
 
-def test_inference_engine_sentence_prediction():
+@pytest.fixture(scope="module")
+def engine():
+    return BiasInferenceEngine()
+
+
+def test_inference_engine_sentence_prediction(engine):
     """Verify that BiasInferenceEngine processes sentences correctly."""
-    engine = BiasInferenceEngine()
     sentence = "Fox News attempts to paint the Green New Deal as disastrous."
     results = engine.analyze_sentence(sentence)
 
@@ -134,3 +139,32 @@ def test_optimized_model_highest_accuracy_assertion():
                 f"Optimized model accuracy ({opt_acc}%) is not highest! "
                 f"Beaten by {b['model']} ({b['accuracy_pct']}%)"
             )
+
+
+def test_sentence_without_words_gives_no_results(engine):
+    assert engine.analyze_sentence("...") == []
+
+
+def test_missing_custom_model_is_an_error_and_does_not_train(tmp_path, monkeypatch):
+    def fail(*args):
+        raise AssertionError("training must not start")
+
+    monkeypatch.setattr("optimized_model.train_optimized_model.train_and_evaluate", fail)
+    with pytest.raises(FileNotFoundError, match="Model file not found"):
+        BiasInferenceEngine(str(tmp_path / "missing.joblib"))
+
+
+def test_save_to_a_bare_file_name(tmp_path, monkeypatch, engine):
+    monkeypatch.chdir(tmp_path)
+    engine.model.save("model.joblib")
+    assert (tmp_path / "model.joblib").exists()
+
+
+def test_results_file_matches_the_model_comparison():
+    """The paper rows and the two thresholds in evaluation_results.json must not drift from their sources."""
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    with open(os.path.join(root, "optimized_model", "evaluation_results.json"), "r", encoding="utf-8") as f:
+        data = json.load(f)
+    assert data["benchmark_comparison"][1:] == load_paper_results()
+    assert data["decision_threshold"] == 0.55
+    assert data["validation_threshold"] == 0.44

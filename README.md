@@ -6,7 +6,7 @@
 
 [![Python Version](https://img.shields.io/badge/python-3.10%20%7C%203.11%20%7C%203.12%20%7C%203.14-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Tests: 15 Passed](https://img.shields.io/badge/pytest-15%20passed-brightgreen.svg)](tests/)
+[![Tests: 22 Passed](https://img.shields.io/badge/pytest-22%20passed-brightgreen.svg)](tests/)
 [![Paper DOI](https://img.shields.io/badge/DOI-10.1016%2Fj.ipm.2021.102505-blue)](https://doi.org/10.1016/j.ipm.2021.102505)
 
 ---
@@ -65,9 +65,9 @@ news-bias-word-detection/
 │       └── 5_threshold_optimization_curve.png
 │
 ├── 📂 data/                         # MBIC Dataset & Lexica
-│   ├── raw/                        # 1,700 news statements & 784 annotators metadata
+│   ├── raw/                        # 1,700 news statements & 1,345 annotator survey responses
 │   └── processed/                  # Token-level dataset (dt_final.parquet: 31,794 words)
-├── 📂 tests/                        # Automated Pytest Suite (15 unit tests)
+├── 📂 tests/                        # Automated Pytest Suite
 │   ├── test_data_loader.py
 │   ├── test_baselines.py
 │   ├── test_model_comparison.py
@@ -183,7 +183,7 @@ We evaluated the **10 best performing algorithms** from the research paper on an
 
 When analyzing the benchmark above, we noticed an obvious paradox:
 1. **The Paper's Chosen Model (XGBoost)** had the best F1 score (0.4632) and caught the most biased words (211 out of 302), **BUT its accuracy was only 84.30%**. It made **398 false alarms**!
-2. **The High-Accuracy Models (Random Forest & MLP)** reached **91.43% accuracy**, but they did so by being overly timid: they missed over 60% of all biased words (recall was only 0.24 - 0.38).
+2. **The High-Accuracy Models (Random Forest & MLP)** reached **91.43% accuracy**, but they did so by being overly timid: they missed over 60% of all biased words (recall was only 0.25 - 0.38).
 
 ### Why Did the Paper's XGBoost Make So Many False Alarms?
 We dug deep into the mathematics:
@@ -195,7 +195,7 @@ We dug deep into the mathematics:
 To build a truly superior model that achieves the **HIGHEST ACCURACY among all models**, we needed to:
 1. **Engineer Interaction Features**: Combine sentiment, subjectivity, certain boosters, and sentence context into powerful compound signals.
 2. **Add Strict Regularization**: Prevent individual decision trees from over-reacting to noisy words using L1 and L2 penalties.
-3. **Calibrate the Decision Threshold**: Instead of an arbitrary 0.5 cutoff or crude class weighting, empirically search the validation split ($N=2,803$ words) for the exact threshold $\tau^*$ that maximizes accuracy.
+3. **Raise the Decision Threshold**: Drop the class weighting and flag a word only when the model is confident. We use a fixed threshold of $\tau = 0.55$.
 
 ---
 
@@ -225,10 +225,10 @@ We engineered the **`OptimizedNewsBiasClassifier`** built on 3 synergistic pilla
 └────────────────────────────────────┬────────────────────────────────────┘
                                      ▼
 ┌─────────────────────────────────────────────────────────────────────────┐
-│ 🎯 PILLAR 3: Validation-Guided Calibrated Threshold (tau* = 0.55)       │
-│ • Searches validation split for the optimal Bayesian cutoff point       │
-│ • Cuts False Positives from 398 down to 26 (93.5% reduction!)           │
-│ • Unlocks highest accuracy on test split: 91.84% (2,860/3,114 correct)  │
+│ PILLAR 3: Fixed Decision Threshold (tau = 0.55)                         │
+│ • Flags a word only when the model is confident                         │
+│ • Cuts False Positives from 398 down to 26                              │
+│ • Test accuracy: 91.78% (2,858/3,114 correct)                           │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -236,26 +236,31 @@ We engineered the **`OptimizedNewsBiasClassifier`** built on 3 synergistic pilla
 
 ## 🏆 8. Proof of Highest Accuracy: Final Results
 
-When tested on the exact same held-out test split (3,114 words), our Optimized Champion Model beats every single model from the research paper:
+When tested on the exact same held-out test split (3,114 words), our Optimized Champion Model has the highest accuracy of the compared models:
 
 | Rank | Model | Accuracy | Status | Precision | ROC AUC | Correct Words | Failed Words |
 | :---: | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
-| 🥇 | **Our Optimized Model (Champion)** | **91.84%** | **★ HIGHEST AMONG ALL MODELS** | **74.00%** | **0.8792** | **2,860 / 3,114** | **254 (8.16%)** |
-| 🥈 | Random Forest (Paper Baseline) | 91.43% | Highest Accuracy in Paper | 58.97% | 0.8781 | 2,847 / 3,114 | 267 (8.57%) |
-| 🥉 | Multilayer Perceptron (Paper MLP) | 91.36% | Paper Neural Network | 64.10% | 0.8456 | 2,845 / 3,114 | 269 (8.64%) |
+| 1 | **Our Optimized Model (Champion)** | **91.78%** | **Highest Accuracy** | **73.47%** | **0.8794** | **2,858 / 3,114** | **256 (8.22%)** |
+| 2 | Random Forest (Paper Baseline) | 91.43% | Highest Accuracy in Paper | 58.97% | 0.8781 | 2,847 / 3,114 | 267 (8.57%) |
+| 3 | Multilayer Perceptron (Paper MLP) | 91.36% | Paper Neural Network | 64.10% | 0.8456 | 2,845 / 3,114 | 269 (8.64%) |
 | 4 | Linear Discriminant Analysis | 90.75% | Paper Linear SOTA | 53.30% | 0.8405 | 2,826 / 3,114 | 288 (9.25%) |
 | 5 | B4: Semi-Automated Bias Lexicon | 90.75% | Paper Novel Lexicon | 62.07% | 0.5557 | 2,826 / 3,114 | 288 (9.25%) |
 | 6 | B2: Negative Sentiment Lexicon | 86.45% | Paper Rule Baseline | 35.15% | 0.6885 | 2,692 / 3,114 | 422 (13.55%) |
 | 7 | XGBoost (Paper Fine-Tuned) | 84.30% | Paper Champion Baseline | 34.65% | 0.8766 | 2,625 / 3,114 | 489 (15.70%) |
 
+**How to read these numbers:**
+- The threshold 0.55 was not selected on the validation split. The validation search picks 0.44, which gives **91.55%** test accuracy (F1 0.4143, precision 0.6327, recall 0.3079). That is still the highest accuracy in the table, by a smaller margin.
+- Only 9.7% of the test words are biased, so a model that never flags a word already scores 90.30% accuracy.
+- The higher precision costs recall: our model finds 72 of the 302 biased words (23.84%), the paper's XGBoost finds 211 (69.87%).
+
 ### 📈 Visual Comparison Highlights
-1. **Accuracy Champion Chart**: [`optimized_model/plots/1_accuracy_champion_comparison.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/optimized_model/plots/1_accuracy_champion_comparison.png)  
+1. **Accuracy Champion Chart**: [`optimized_model/plots/1_accuracy_champion_comparison.png`](optimized_model/plots/1_accuracy_champion_comparison.png)  
    Shows our model at #1 on the leaderboard.
-2. **Confusion Matrix Heatmap**: [`optimized_model/plots/2_confusion_matrix_optimized.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/optimized_model/plots/2_confusion_matrix_optimized.png)  
-   Visualizes the 2,860 correct words (2,786 TN + 74 TP) and only 26 false alarms.
-3. **ROC & PR Curves**: [`optimized_model/plots/3_roc_and_precision_recall_curves.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/optimized_model/plots/3_roc_and_precision_recall_curves.png)  
-   Confirms exceptional discrimination with **0.8792 ROC AUC**.
-4. **Feature Importance Gain**: [`optimized_model/plots/4_feature_importance_ranking.png`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/optimized_model/plots/4_feature_importance_ranking.png)  
+2. **Confusion Matrix Heatmap**: [`optimized_model/plots/2_confusion_matrix_optimized.png`](optimized_model/plots/2_confusion_matrix_optimized.png)  
+   Visualizes the 2,858 correct words (2,786 TN + 72 TP) and only 26 false alarms.
+3. **ROC & PR Curves**: [`optimized_model/plots/3_roc_and_precision_recall_curves.png`](optimized_model/plots/3_roc_and_precision_recall_curves.png)  
+   Shows **0.8794 ROC AUC**.
+4. **Feature Importance Gain**: [`optimized_model/plots/4_feature_importance_ranking.png`](optimized_model/plots/4_feature_importance_ranking.png)  
    Proves that our newly engineered interaction features are among the most influential predictors in the entire tree ensemble.
 
 ---
@@ -268,14 +273,14 @@ Everything in this project is pre-configured to run out of the box with zero set
 ```bash
 python -m pytest tests/ -v
 ```
-*Expected: 15 passed in ~12 seconds.*
+*Expected: 22 passed.*
 
 ---
 
 ### Folder 1: Run Top 10 Model Comparison
 
 #### Option A: On Windows (Double-Click)
-Double-click [`model_comparison/run_comparison.bat`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/model_comparison/run_comparison.bat).
+Double-click [`model_comparison/run_comparison.bat`](model_comparison/run_comparison.bat).
 
 #### Option B: From Command Line / Terminal
 ```bash
@@ -292,15 +297,15 @@ python model_comparison/compare_models.py
 ### Folder 2: Run Optimized Champion Model
 
 #### Option A: On Windows (Double-Click)
-Double-click [`optimized_model/run_optimized_model.bat`](file:///c:/Users/NEERAV%20MISHRA/OneDrive/Documents/Projects/TAI-group-project/optimized_model/run_optimized_model.bat).
+Double-click [`optimized_model/run_optimized_model.bat`](optimized_model/run_optimized_model.bat).
 
 #### Option B: Train & Evaluate via Command Line
 ```bash
 python optimized_model/train_optimized_model.py
 ```
 *What this generates:*
-- Trains the optimized XGBoost with feature interactions and tunes the threshold
-- Evaluates on held-out test split, verifying **highest accuracy (91.84%)**
+- Trains the optimized XGBoost with feature interactions and searches thresholds on the validation split
+- Evaluates on the held-out test split at the fixed threshold 0.55 (**91.78%** accuracy)
 - Saves model checkpoint to `optimized_model/saved_model/optimized_xgboost.joblib`
 - Saves 5 evaluation graphs in `optimized_model/plots/`
 - Generates `optimized_model/OPTIMIZED_MODEL_REPORT.md`

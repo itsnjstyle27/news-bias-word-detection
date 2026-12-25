@@ -2,7 +2,6 @@ import os
 import json
 from typing import Dict, Any, Optional
 import pandas as pd
-import numpy as np
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
@@ -92,21 +91,14 @@ def run_exploratory_analysis(
     }
 
     # 3. Annotator characteristics
-    try:
-        logger.info("Analyzing annotator background...")
-        df_annotators = loader.load_annotators()
-        report["annotators"] = {
-            "total_annotators": len(df_annotators),
-            "columns": list(df_annotators.columns),
-        }
-        if "politics" in df_annotators.columns:
-            report["annotators"]["politics"] = df_annotators["politics"].value_counts(normalize=True).round(3).to_dict()
-        if "gender" in df_annotators.columns:
-            report["annotators"]["gender"] = df_annotators["gender"].value_counts(normalize=True).round(3).to_dict()
-        if "age" in df_annotators.columns:
-            report["annotators"]["age"] = df_annotators["age"].value_counts(normalize=True).round(3).to_dict()
-    except Exception as e:
-        logger.warning(f"Could not load annotator metadata: {e}")
+    logger.info("Analyzing annotator background...")
+    df_annotators = loader.load_annotators()
+    report["annotators"] = {
+        "total_annotators": len(df_annotators),
+        "columns": list(df_annotators.columns),
+    }
+    for col in ["political_ideology", "gender", "age"]:
+        report["annotators"][col] = df_annotators[col].value_counts(normalize=True).round(3).to_dict()
 
     # 4. Generate Visualizations
     if generate_plots:
@@ -155,7 +147,7 @@ def _plot_eda_distributions(df_tokens: pd.DataFrame, df_sentences: pd.DataFrame,
         pos_df = df_tokens[df_tokens["label4"] == 1]["pos"].value_counts().head(6)
         colors = sns.color_palette("mako", len(pos_df))
         ax.bar(pos_df.index, pos_df.values, color=colors, edgecolor="black", alpha=0.85)
-        for i, (k, v) in enumerate(pos_df.items()):
+        for i, v in enumerate(pos_df):
             ax.text(i, v + 25, f"{v} ({v/pos_df.sum():.1%})", ha="center", fontsize=9, fontweight="bold")
         ax.set_title("Syntactic POS Categories of Identified Biased Words", fontsize=11, fontweight="bold")
         ax.set_ylabel("Frequency")
@@ -215,6 +207,4 @@ def _build_eda_markdown(report: Dict[str, Any]) -> str:
 
 ## 3. Lexical Features Coverage & Precision
 {lex_table}
-
-*Observations strictly match the reported characteristics from Spinde et al. (2021) Section 4.*
 """

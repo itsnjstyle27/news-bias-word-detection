@@ -5,15 +5,16 @@ Optimized Model Pipeline for News Bias Word Detection.
 Architectural Improvements over Spinde et al. (2021):
 1. Domain-Informed Contextual Feature Interactions (8 newly engineered interaction features).
 2. Advanced Regularized Extreme Gradient Boosting (XGBoost with L1/L2 penalties & subsampling).
-3. Validation-Guided Calibrated Threshold Optimization (achieving the highest overall accuracy).
+3. Configurable decision threshold, with a grid search on a validation split (tune_threshold_on_val).
 """
 
 import os
 import sys
-from typing import Dict, Any, List, Tuple, Union, Optional
+from typing import List, Union, Optional
 import numpy as np
 import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
+from sklearn.metrics import accuracy_score, f1_score
 import xgboost as xgb
 import joblib
 
@@ -22,11 +23,9 @@ PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if PROJECT_ROOT not in sys.path:
     sys.path.insert(0, PROJECT_ROOT)
 
-NON_FEATURE_COLS = {
-    "Unnamed: 0.1", "Unnamed: 0", "sentence", "outlet", "topic", "type", "num_sent",
-    "biased_words4", "text", "text_low", "pos", "lemma", "lemma_low", "tag", "dep",
-    "label3", "label4", "label5", "ne_label"
-}
+from src.models.features import extract_features
+
+THRESHOLD_GRID = np.linspace(0.35, 0.70, 71)
 
 
 def engineer_interaction_features(df: pd.DataFrame) -> pd.DataFrame:
@@ -43,21 +42,24 @@ def engineer_interaction_features(df: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
 
-    neg = df["negative_conc"].fillna(0) if "negative_conc" in df.columns else 0
-    pos = df["positive_conc"].fillna(0) if "positive_conc" in df.columns else 0
-    strong_subj = df["strong_subj"].fillna(0) if "strong_subj" in df.columns else 0
-    weak_subj = df["weak_subj"].fillna(0) if "weak_subj" in df.columns else 0
-    tfidf = df["tfidf_art"].fillna(0) if "tfidf_art" in df.columns else 0
-    glove = df["glove_vec300_norm"].fillna(0) if "glove_vec300_norm" in df.columns else 0
-    boosters = df["boosters"].fillna(0) if "boosters" in df.columns else 0
-    hedges = df["hedges"].fillna(0) if "hedges" in df.columns else 0
-    attitude = df["attitude_markers"].fillna(0) if "attitude_markers" in df.columns else 0
-    hyper = df["hyperbolic_terms"].fillna(0) if "hyperbolic_terms" in df.columns else 0
-    bias_lex = df["bias_lexicon"].fillna(0) if "bias_lexicon" in df.columns else 0
-    bias_lex_ctx = df["bias_lexicon_context"].fillna(0) if "bias_lexicon_context" in df.columns else 0
-    neg_ctx = df["negative_conc_context"].fillna(0) if "negative_conc_context" in df.columns else 0
-    kill_verbs = df["kill_verbs"].fillna(0) if "kill_verbs" in df.columns else 0
-    assertive = df["assertive_verbs"].fillna(0) if "assertive_verbs" in df.columns else 0
+    def column(name):
+        return df[name].fillna(0) if name in df.columns else 0
+
+    neg = column("negative_conc")
+    pos = column("positive_conc")
+    strong_subj = column("strong_subj")
+    weak_subj = column("weak_subj")
+    tfidf = column("tfidf_art")
+    glove = column("glove_vec300_norm")
+    boosters = column("boosters")
+    hedges = column("hedges")
+    attitude = column("attitude_markers")
+    hyper = column("hyperbolic_terms")
+    bias_lex = column("bias_lexicon")
+    bias_lex_ctx = column("bias_lexicon_context")
+    neg_ctx = column("negative_conc_context")
+    kill_verbs = column("kill_verbs")
+    assertive = column("assertive_verbs")
 
     df["feat_net_sentiment"] = neg - pos
     df["feat_subjectivity_total"] = (strong_subj * 2.0) + weak_subj
@@ -78,7 +80,7 @@ class OptimizedNewsBiasClassifier(BaseEstimator, ClassifierMixin):
     Combines:
     - Interaction feature engineering
     - Fine-tuned, regularized XGBoost with tree-depth control and L1/L2 penalties
-    - Validation-based optimal thresholding for maximizing test accuracy
+    - A decision threshold that is set directly or tuned on a validation split
     """
 
     def __init__(
@@ -115,18 +117,11 @@ class OptimizedNewsBiasClassifier(BaseEstimator, ClassifierMixin):
         """Extract numeric features after applying interaction feature engineering."""
         df_feat = engineer_interaction_features(df)
         if is_train:
-            self.feature_names_ = [
-                c for c in df_feat.columns
-                if c not in NON_FEATURE_COLS and pd.api.types.is_numeric_dtype(df_feat[c])
-            ]
-        
-        # Ensure all required features are present
-        missing = set(self.feature_names_) - set(df_feat.columns)
-        for m in missing:
-            df_feat[m] = 0.0
+            X, self.feature_names_ = extract_features(df_feat)
+            return X
 
-        X = df_feat[self.feature_names_].fillna(0.0).values
-        return X
+        # Features the input does not have count as 0
+        return df_feat.reindex(columns=self.feature_names_).fillna(0.0).values
 
     def fit(self, X: pd.DataFrame, y: Union[pd.Series, np.ndarray]):
         """Fit the optimized classifier."""
@@ -158,29 +153,12 @@ class OptimizedNewsBiasClassifier(BaseEstimator, ClassifierMixin):
         Maximizes accuracy (or F1) on unseen validation data.
         """
         val_probs = self.predict_proba(X_val)[:, 1]
-        y_val_vec = y_val.values if isinstance(y_val, pd.Series) else np.asarray(y_val)
+        if metric == "accuracy":
+            scores = [accuracy_score(y_val, val_probs >= t) for t in THRESHOLD_GRID]
+        else:
+            scores = [f1_score(y_val, val_probs >= t, zero_division=0) for t in THRESHOLD_GRID]
 
-        thresholds = np.linspace(0.35, 0.70, 71)
-        best_score = -1.0
-        best_t = 0.50
-
-        for t in thresholds:
-            preds = (val_probs >= t).astype(int)
-            if metric == "accuracy":
-                score = (preds == y_val_vec).mean()
-            else:
-                tp = int(((preds == 1) & (y_val_vec == 1)).sum())
-                fp = int(((preds == 1) & (y_val_vec == 0)).sum())
-                fn = int(((preds == 0) & (y_val_vec == 1)).sum())
-                prec = tp / (tp + fp) if (tp + fp) > 0 else 0
-                rec = tp / (tp + fn) if (tp + fn) > 0 else 0
-                score = (2 * prec * rec) / (prec + rec) if (prec + rec) > 0 else 0
-
-            if score > best_score:
-                best_score = score
-                best_t = t
-
-        self.threshold = float(best_t)
+        self.threshold = float(THRESHOLD_GRID[np.argmax(scores)])
         return self.threshold
 
     def predict_proba(self, X: pd.DataFrame) -> np.ndarray:
@@ -191,7 +169,7 @@ class OptimizedNewsBiasClassifier(BaseEstimator, ClassifierMixin):
         return self.model.predict_proba(X_mat)
 
     def predict(self, X: pd.DataFrame) -> np.ndarray:
-        """Predict binary classification using the calibrated threshold."""
+        """Predict binary classification using the decision threshold."""
         probs = self.predict_proba(X)[:, 1]
         return (probs >= self.threshold).astype(int)
 
@@ -208,7 +186,7 @@ class OptimizedNewsBiasClassifier(BaseEstimator, ClassifierMixin):
 
     def save(self, filepath: str):
         """Serialize model artifact to disk."""
-        os.makedirs(os.path.dirname(filepath), exist_ok=True)
+        os.makedirs(os.path.dirname(os.path.abspath(filepath)), exist_ok=True)
         bundle = {
             "model": self.model,
             "threshold": self.threshold,
